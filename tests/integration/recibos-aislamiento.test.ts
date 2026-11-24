@@ -367,26 +367,27 @@ describe("a draft period, through the Mis Recibos reads and actions", () => {
     const carlos = await createTestUser(service, "aislamiento-carlos");
     cuentas.push(carlos.id);
     const r = await reciboConPdf(carlos, "borrador");
+    try {
+      expect(await listarMisRecibos(carlos.client)).toEqual([]);
+      expect(await contarMisPendientes(carlos.client)).toBe(0);
+      const inexistente = await comoTrazado(carlos, () => misRecibos.obtenerUrlRecibo({ reciboId: randomUUID(), modo: "ver" }));
+      const ver = await comoTrazado(carlos, () => misRecibos.obtenerUrlRecibo({ reciboId: r.id, modo: "ver" }));
+      expect(ver.resultado).toEqual({ ok: false, error: me.noEncontrado });
+      expect(ver.pasos).toEqual(inexistente.pasos);
+      expect((await comoTrazado(carlos, () => misRecibos.firmarRecibo({ reciboId: r.id }))).resultado).toEqual({ ok: false, error: me.noEncontrado });
+      expect(await fila(r.id)).toMatchObject({ estado: "pendiente", archivo_path: r.path });
 
-    expect(await listarMisRecibos(carlos.client)).toEqual([]);
-    expect(await contarMisPendientes(carlos.client)).toBe(0);
-    const inexistente = await comoTrazado(carlos, () => misRecibos.obtenerUrlRecibo({ reciboId: randomUUID(), modo: "ver" }));
-    const ver = await comoTrazado(carlos, () => misRecibos.obtenerUrlRecibo({ reciboId: r.id, modo: "ver" }));
-    expect(ver.resultado).toEqual({ ok: false, error: me.noEncontrado });
-    expect(ver.pasos).toEqual(inexistente.pasos);
-    expect((await comoTrazado(carlos, () => misRecibos.firmarRecibo({ reciboId: r.id }))).resultado).toEqual({ ok: false, error: me.noEncontrado });
-    expect(await fila(r.id)).toMatchObject({ estado: "pendiente", archivo_path: r.path });
-
-    // Published, the same reads see it: the checks above are not vacuous.
-    await ponerEstadoPeriodo(service, r.periodoId, "publicado", admin.id);
-    expect((await listarMisRecibos(carlos.client))?.map((x) => x.id)).toEqual([r.id]);
-    expect(await contarMisPendientes(carlos.client)).toBe(1);
-    expect(urlDe((await comoTrazado(carlos, () => misRecibos.obtenerUrlRecibo({ reciboId: r.id, modo: "ver" }))).resultado)).toContain(
-      `/object/sign/${RECIBOS_BUCKET}/`,
-    );
-
-    await service.storage.from(RECIBOS_BUCKET).remove([r.path]);
-    await borrarReciboYPeriodo(service, r.id, r.periodoId);
+      // Published, the same reads see it: the checks above are not vacuous.
+      await ponerEstadoPeriodo(service, r.periodoId, "publicado", admin.id);
+      expect((await listarMisRecibos(carlos.client))?.map((x) => x.id)).toEqual([r.id]);
+      expect(await contarMisPendientes(carlos.client)).toBe(1);
+      expect(urlDe((await comoTrazado(carlos, () => misRecibos.obtenerUrlRecibo({ reciboId: r.id, modo: "ver" }))).resultado)).toContain(
+        `/object/sign/${RECIBOS_BUCKET}/`,
+      );
+    } finally {
+      await service.storage.from(RECIBOS_BUCKET).remove([r.path]);
+      await borrarReciboYPeriodo(service, r.id, r.periodoId);
+    }
   });
 });
 

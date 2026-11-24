@@ -119,63 +119,68 @@ describe("Alta de AFIP (CR-3)", () => {
 
   describe("the Admin's full cycle", () => {
     it("uploads (approved at once), replaces keeping history, replaces permanently, downloads and deletes", async () => {
-      const antes = await pendientes();
+      try {
+        const antes = await pendientes();
 
-      const primero = await subirComoAdmin(empleado, "afip v1");
-      expect(await altas(legajo)).toEqual([
-        expect.objectContaining({ storage_path: primero, estado: "aprobado", uploaded_by: admin.id, revisado_por: admin.id }),
-      ]);
+        const primero = await subirComoAdmin(empleado, "afip v1");
+        expect(await altas(legajo)).toEqual([
+          expect.objectContaining({ storage_path: primero, estado: "aprobado", uploaded_by: admin.id, revisado_por: admin.id }),
+        ]);
 
-      const segundo = await subirComoAdmin(empleado, "afip v2", "conservar");
-      expect((await altas(legajo)).map((doc) => [doc.storage_path, doc.estado])).toEqual([
-        [primero, "reemplazado"],
-        [segundo, "aprobado"],
-      ]);
-      expect(await stored(primero)).toContain("afip v1");
+        const segundo = await subirComoAdmin(empleado, "afip v2", "conservar");
+        expect((await altas(legajo)).map((doc) => [doc.storage_path, doc.estado])).toEqual([
+          [primero, "reemplazado"],
+          [segundo, "aprobado"],
+        ]);
+        expect(await stored(primero)).toContain("afip v1");
 
-      // The employee reads the current one and never the replaced history.
-      const propias = await empleado.client.from("legajo_documentos").select("storage_path, estado").eq("tipo", "alta_afip");
-      expect(propias.data).toEqual([{ storage_path: segundo, estado: "aprobado" }]);
-      expect((await bucket(empleado.client).download(primero)).data).toBeNull();
-      expect((await bucket(empleado.client).createSignedUrl(primero, 60)).data).toBeNull();
+        // The employee reads the current one and never the replaced history.
+        const propias = await empleado.client.from("legajo_documentos").select("storage_path, estado").eq("tipo", "alta_afip");
+        expect(propias.data).toEqual([{ storage_path: segundo, estado: "aprobado" }]);
+        expect((await bucket(empleado.client).download(primero)).data).toBeNull();
+        expect((await bucket(empleado.client).createSignedUrl(primero, 60)).data).toBeNull();
 
-      const tercero = await subirComoAdmin(empleado, "afip v3", "definitivo");
-      expect((await altas(legajo)).map((doc) => [doc.storage_path, doc.estado])).toEqual([
-        [primero, "reemplazado"],
-        [tercero, "aprobado"],
-      ]);
-      expect(await stored(segundo)).toBeNull();
+        const tercero = await subirComoAdmin(empleado, "afip v3", "definitivo");
+        expect((await altas(legajo)).map((doc) => [doc.storage_path, doc.estado])).toEqual([
+          [primero, "reemplazado"],
+          [tercero, "aprobado"],
+        ]);
+        expect(await stored(segundo)).toBeNull();
 
-      // The Admin downloads the current one and the history.
-      for (const [doc, contenido] of [
-        [(await altas(legajo))[0], "afip v1"],
-        [(await altas(legajo))[1], "afip v3"],
-      ] as const) {
+        // The Admin downloads the current one and the history.
+        for (const [doc, contenido] of [
+          [(await altas(legajo))[0], "afip v1"],
+          [(await altas(legajo))[1], "afip v3"],
+        ] as const) {
+          as(admin, "admin");
+          const url = await legajos.obtenerUrlDocumentoAdmin({ profileId: empleado.id, documentoId: doc.id });
+          expect(await (await fetch(url.ok ? url.data!.url : "")).text()).toContain(contenido);
+        }
+
+        // Never pending: the bell's counts and the inbox did not change.
+        expect(await pendientes()).toEqual(antes);
         as(admin, "admin");
-        const url = await legajos.obtenerUrlDocumentoAdmin({ profileId: empleado.id, documentoId: doc.id });
-        expect(await (await fetch(url.ok ? url.data!.url : "")).text()).toContain(contenido);
+        const bandeja = await cargarBandeja(admin.id);
+        expect(bandeja).not.toBeNull();
+        expect(bandeja!.some((item) => item.clase === "documento" && item.tipo === "alta_afip")).toBe(false);
+
+        const actual = (await altas(legajo))[1];
+        as(admin, "admin");
+        expect(await legajos.eliminarDocumentoAdmin({ profileId: empleado.id, documentoId: actual.id })).toEqual({ ok: true });
+        expect((await altas(legajo)).map((doc) => doc.storage_path)).toEqual([primero]);
+        expect(await stored(tercero)).toBeNull();
+      } finally {
+        await service.from("legajo_documentos").delete().eq("legajo_id", legajo).eq("tipo", "alta_afip");
       }
-
-      // Never pending: the bell's counts and the inbox did not change.
-      expect(await pendientes()).toEqual(antes);
-      as(admin, "admin");
-      const bandeja = await cargarBandeja(admin.id);
-      expect(bandeja).not.toBeNull();
-      expect(bandeja!.some((item) => item.clase === "documento" && item.tipo === "alta_afip")).toBe(false);
-
-      const actual = (await altas(legajo))[1];
-      as(admin, "admin");
-      expect(await legajos.eliminarDocumentoAdmin({ profileId: empleado.id, documentoId: actual.id })).toEqual({ ok: true });
-      expect((await altas(legajo)).map((doc) => doc.storage_path)).toEqual([primero]);
-      expect(await stored(tercero)).toBeNull();
-
-      await service.from("legajo_documentos").delete().eq("legajo_id", legajo).eq("tipo", "alta_afip");
     });
 
     it("an Admin manages their own Alta de AFIP from Legajos", async () => {
-      const path = await subirComoAdmin(admin, "afip admin propio");
-      expect((await altas(legajoAdmin)).map((doc) => [doc.storage_path, doc.estado])).toEqual([[path, "aprobado"]]);
-      await service.from("legajo_documentos").delete().eq("legajo_id", legajoAdmin).eq("tipo", "alta_afip");
+      try {
+        const path = await subirComoAdmin(admin, "afip admin propio");
+        expect((await altas(legajoAdmin)).map((doc) => [doc.storage_path, doc.estado])).toEqual([[path, "aprobado"]]);
+      } finally {
+        await service.from("legajo_documentos").delete().eq("legajo_id", legajoAdmin).eq("tipo", "alta_afip");
+      }
     });
   });
 
@@ -315,37 +320,40 @@ describe("Alta de AFIP (CR-3)", () => {
 
   describe("never pending", () => {
     it("the database refuses a pending or rejected Alta de AFIP, for the service role too", async () => {
-      const path = rutaDocumento(empleado.id, "alta_afip");
-      const base = {
-        legajo_id: legajo,
-        tipo: "alta_afip" as const,
-        storage_path: path,
-        file_name: "a.pdf",
-        mime_type: "application/pdf",
-        size_bytes: 10,
-        uploaded_by: admin.id,
-      };
-      // estado defaults to pendiente.
-      expect((await service.from("legajo_documentos").insert(base)).error?.code).toBe(CHECK_VIOLATION);
-      const rechazado = await service.from("legajo_documentos").insert({
-        ...base,
-        estado: "rechazado",
-        motivo_rechazo: "Prueba",
-        revisado_por: admin.id,
-        revisado_en: new Date().toISOString(),
-      });
-      expect(rechazado.error?.code).toBe(CHECK_VIOLATION);
+      try {
+        const path = rutaDocumento(empleado.id, "alta_afip");
+        const base = {
+          legajo_id: legajo,
+          tipo: "alta_afip" as const,
+          storage_path: path,
+          file_name: "a.pdf",
+          mime_type: "application/pdf",
+          size_bytes: 10,
+          uploaded_by: admin.id,
+        };
+        // estado defaults to pendiente.
+        expect((await service.from("legajo_documentos").insert(base)).error?.code).toBe(CHECK_VIOLATION);
+        const rechazado = await service.from("legajo_documentos").insert({
+          ...base,
+          estado: "rechazado",
+          motivo_rechazo: "Prueba",
+          revisado_por: admin.id,
+          revisado_en: new Date().toISOString(),
+        });
+        expect(rechazado.error?.code).toBe(CHECK_VIOLATION);
 
-      const subido = await subirComoAdmin(empleado, "afip estado");
-      const [doc] = await altas(legajo);
-      expect(doc.storage_path).toBe(subido);
-      const pendiente = await service
-        .from("legajo_documentos")
-        .update({ estado: "pendiente", revisado_por: null, revisado_en: null })
-        .eq("id", doc.id);
-      expect(pendiente.error?.code).toBe(CHECK_VIOLATION);
-      expect((await altas(legajo))[0].estado).toBe("aprobado");
-      await service.from("legajo_documentos").delete().eq("legajo_id", legajo).eq("tipo", "alta_afip");
+        const subido = await subirComoAdmin(empleado, "afip estado");
+        const [doc] = await altas(legajo);
+        expect(doc.storage_path).toBe(subido);
+        const pendiente = await service
+          .from("legajo_documentos")
+          .update({ estado: "pendiente", revisado_por: null, revisado_en: null })
+          .eq("id", doc.id);
+        expect(pendiente.error?.code).toBe(CHECK_VIOLATION);
+        expect((await altas(legajo))[0].estado).toBe("aprobado");
+      } finally {
+        await service.from("legajo_documentos").delete().eq("legajo_id", legajo).eq("tipo", "alta_afip");
+      }
     });
   });
 });

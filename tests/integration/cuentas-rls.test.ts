@@ -270,23 +270,28 @@ describe("account functions, profile columns and cuenta_eventos", () => {
 
     it.each(rounds)("%s: exactly one succeeds and an active Admin remains", async (_label, first, second) => {
       for (let round = 0; round < 5; round += 1) {
-        const adminA = await newAdmin(`cuentas-carrera-a-${round}`);
-        const adminB = await newAdmin(`cuentas-carrera-b-${round}`);
-        await withOnlyTheseActive([adminA.id, adminB.id], async () => {
-          const [ab, ba] = await Promise.all([first(adminA, adminB), second(adminB, adminA)]);
-          const outcomes = [ab.error, ba.error];
-          expect(outcomes.filter((error) => error === null), `round ${round}`).toHaveLength(1);
-          const refused = outcomes.find((error) => error !== null);
-          // Refused either because the caller lost Admin rights while waiting
-          // for the lock, or by the last-Admin rule.
-          expect(
-            refused?.code === PERMISSION_DENIED || refused?.hint === "ultimo_admin",
-            `round ${round}: ${JSON.stringify(refused)}`,
-          ).toBe(true);
-          expect(await activeAdmins([adminA.id, adminB.id]), `round ${round}`).toHaveLength(1);
-        });
-        // The two acted on each other: their events go first, so either can be deleted.
-        await service.from("cuenta_eventos").delete().in("profile_id", [adminA.id, adminB.id]);
+        const pareja: string[] = [];
+        try {
+          const adminA = await newAdmin(`cuentas-carrera-a-${round}`);
+          const adminB = await newAdmin(`cuentas-carrera-b-${round}`);
+          pareja.push(adminA.id, adminB.id);
+          await withOnlyTheseActive([adminA.id, adminB.id], async () => {
+            const [ab, ba] = await Promise.all([first(adminA, adminB), second(adminB, adminA)]);
+            const outcomes = [ab.error, ba.error];
+            expect(outcomes.filter((error) => error === null), `round ${round}`).toHaveLength(1);
+            const refused = outcomes.find((error) => error !== null);
+            // Refused either because the caller lost Admin rights while waiting
+            // for the lock, or by the last-Admin rule.
+            expect(
+              refused?.code === PERMISSION_DENIED || refused?.hint === "ultimo_admin",
+              `round ${round}: ${JSON.stringify(refused)}`,
+            ).toBe(true);
+            expect(await activeAdmins([adminA.id, adminB.id]), `round ${round}`).toHaveLength(1);
+          });
+        } finally {
+          // The two acted on each other: their events go first, so either can be deleted.
+          await service.from("cuenta_eventos").delete().in("profile_id", pareja);
+        }
       }
     });
   });

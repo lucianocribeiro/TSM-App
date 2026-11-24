@@ -146,6 +146,17 @@ describe("F1-09B: lock, replacement, history and the approvals inbox", () => {
     return data ?? [];
   }
 
+  // Puts back the seeded nombres and the one initial child, with the service
+  // role (not locked), whatever a test left behind.
+  async function restaurarGrupos(legajoId: string) {
+    await service.from("legajos").update({ nombres: GRUPOS_A_D.nombres }).eq("id", legajoId);
+    const hijos = await storedHijos(legajoId);
+    if (hijos.length !== 1 || hijos[0].nombre_completo !== "Hijo Inicial") {
+      await service.from("legajo_hijos").delete().eq("legajo_id", legajoId);
+      await service.from("legajo_hijos").insert({ legajo_id: legajoId, nombre_completo: "Hijo Inicial", fecha_nacimiento: "2015-05-05" });
+    }
+  }
+
   beforeAll(async () => {
     empleado = await createTestUser(service, "bandeja-empleado");
     otro = await createTestUser(service, "bandeja-otro");
@@ -174,55 +185,62 @@ describe("F1-09B: lock, replacement, history and the approvals inbox", () => {
   // -------------------------------------------------------------------------
   describe("pending-request lock (database)", () => {
     it("refuses Admin writes to groups A to D and the children through PostgREST; group E still works", async () => {
-      await crearSolicitud(empleado.client, legajo, [{ campo: "alergias", valor_propuesto: "Polen" }]);
-      const antes = await storedLegajo(legajo);
+      try {
+        await crearSolicitud(empleado.client, legajo, [{ campo: "alergias", valor_propuesto: "Polen" }]);
+        const antes = await storedLegajo(legajo);
 
-      for (const update of [{ nombres: "Directo" }, { alergias: "Directo" }, { cuil: "27-90000002-8" }, { tiene_hijos: false }]) {
-        const { data, error } = await admin.client.from("legajos").update(update).eq("id", legajo).select();
-        expect(error?.code, JSON.stringify(update)).toBe(OBJECT_STATE);
-        expect(error?.hint).toBe("solicitud_pendiente");
-        expect(data).toBeNull();
+        for (const update of [{ nombres: "Directo" }, { alergias: "Directo" }, { cuil: "27-90000002-8" }, { tiene_hijos: false }]) {
+          const { data, error } = await admin.client.from("legajos").update(update).eq("id", legajo).select();
+          expect(error?.code, JSON.stringify(update)).toBe(OBJECT_STATE);
+          expect(error?.hint).toBe("solicitud_pendiente");
+          expect(data).toBeNull();
+        }
+
+        // Group E (its own table since CR-2) is not locked.
+        const valores = await laboralCompleto(service, "F1-09B");
+        const laboral = await admin.client.from("legajos_laborales").update(valores).eq("legajo_id", legajo).select("numero_legajo");
+        expect(laboral.error).toBeNull();
+        expect(laboral.data).toEqual([{ numero_legajo: valores.numero_legajo }]);
+
+        const [hijo] = await storedHijos(legajo);
+        const insert = await admin.client.from("legajo_hijos").insert({ legajo_id: legajo, nombre_completo: "Nuevo", fecha_nacimiento: "2020-01-01" });
+        expect(insert.error?.code).toBe(OBJECT_STATE);
+        const update = await admin.client.from("legajo_hijos").update({ nombre_completo: "Cambiado" }).eq("id", hijo.id).select();
+        expect(update.error?.code).toBe(OBJECT_STATE);
+        const removed = await admin.client.from("legajo_hijos").delete().eq("id", hijo.id).select();
+        expect(removed.error?.code).toBe(OBJECT_STATE);
+
+        const despues = await storedLegajo(legajo);
+        expect(despues).toEqual(antes);
+        expect(await storedHijos(legajo)).toEqual([hijo]);
+
+        // Another employee's legajo, with nothing pending, is not affected.
+        const libre = await admin.client.from("legajos").update({ nombres: "Libre" }).eq("id", legajoOtro).select("nombres");
+        expect(libre.data).toEqual([{ nombres: "Libre" }]);
+      } finally {
+        await service.from("legajos").update({ nombres: GRUPOS_A_D.nombres }).eq("id", legajoOtro);
       }
-
-      // Group E (its own table since CR-2) is not locked.
-      const valores = await laboralCompleto(service, "F1-09B");
-      const laboral = await admin.client.from("legajos_laborales").update(valores).eq("legajo_id", legajo).select("numero_legajo");
-      expect(laboral.error).toBeNull();
-      expect(laboral.data).toEqual([{ numero_legajo: valores.numero_legajo }]);
-
-      const [hijo] = await storedHijos(legajo);
-      const insert = await admin.client.from("legajo_hijos").insert({ legajo_id: legajo, nombre_completo: "Nuevo", fecha_nacimiento: "2020-01-01" });
-      expect(insert.error?.code).toBe(OBJECT_STATE);
-      const update = await admin.client.from("legajo_hijos").update({ nombre_completo: "Cambiado" }).eq("id", hijo.id).select();
-      expect(update.error?.code).toBe(OBJECT_STATE);
-      const removed = await admin.client.from("legajo_hijos").delete().eq("id", hijo.id).select();
-      expect(removed.error?.code).toBe(OBJECT_STATE);
-
-      const despues = await storedLegajo(legajo);
-      expect(despues).toEqual(antes);
-      expect(await storedHijos(legajo)).toEqual([hijo]);
-
-      // Another employee's legajo, with nothing pending, is not affected.
-      const libre = await admin.client.from("legajos").update({ nombres: "Libre" }).eq("id", legajoOtro).select("nombres");
-      expect(libre.data).toEqual([{ nombres: "Libre" }]);
-      await service.from("legajos").update({ nombres: GRUPOS_A_D.nombres }).eq("id", legajoOtro);
     });
 
     it("aprobar_solicitud still applies the request, children included, and the lock releases", async () => {
-      const hijos = JSON.stringify([{ nombre_completo: "Hija Aprobada", fecha_nacimiento: "2019-09-09" }]);
-      const id = await crearSolicitud(empleado.client, legajo, [
-        { campo: "nombres", valor_propuesto: "Aprobado" },
-        { campo: "hijos", valor_propuesto: hijos },
-      ]);
-      expect((await admin.client.rpc("aprobar_solicitud", { p_solicitud_id: id })).error).toBeNull();
-      expect((await storedLegajo(legajo)).nombres).toBe("Aprobado");
-      expect((await storedHijos(legajo)).map((hijo) => hijo.nombre_completo)).toEqual(["Hija Aprobada"]);
+      try {
+        const hijos = JSON.stringify([{ nombre_completo: "Hija Aprobada", fecha_nacimiento: "2019-09-09" }]);
+        const id = await crearSolicitud(empleado.client, legajo, [
+          { campo: "nombres", valor_propuesto: "Aprobado" },
+          { campo: "hijos", valor_propuesto: hijos },
+        ]);
+        expect((await admin.client.rpc("aprobar_solicitud", { p_solicitud_id: id })).error).toBeNull();
+        expect((await storedLegajo(legajo)).nombres).toBe("Aprobado");
+        expect((await storedHijos(legajo)).map((hijo) => hijo.nombre_completo)).toEqual(["Hija Aprobada"]);
 
-      const libre = await admin.client.from("legajos").update({ nombres: GRUPOS_A_D.nombres }).eq("id", legajo).select("nombres");
-      expect(libre.error).toBeNull();
-      expect(libre.data).toEqual([{ nombres: GRUPOS_A_D.nombres }]);
-      const hijo = await admin.client.from("legajo_hijos").insert({ legajo_id: legajo, nombre_completo: "Hijo Inicial", fecha_nacimiento: "2015-05-05" });
-      expect(hijo.error).toBeNull();
+        const libre = await admin.client.from("legajos").update({ nombres: GRUPOS_A_D.nombres }).eq("id", legajo).select("nombres");
+        expect(libre.error).toBeNull();
+        expect(libre.data).toEqual([{ nombres: GRUPOS_A_D.nombres }]);
+        const hijo = await admin.client.from("legajo_hijos").insert({ legajo_id: legajo, nombre_completo: "Hijo Inicial", fecha_nacimiento: "2015-05-05" });
+        expect(hijo.error).toBeNull();
+      } finally {
+        await restaurarGrupos(legajo);
+      }
     });
 
     it("rechazar_solicitud and the employee's own cancellation release it too", async () => {
