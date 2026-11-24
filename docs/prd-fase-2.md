@@ -1,14 +1,14 @@
-# PRD Fase 2 v0.10 — Recibos de sueldo y firma electrónica
+# PRD Fase 2 v1.0 — Recibos de sueldo y firma electrónica
 
 | Field | Value |
 |---|---|
 | Project | APP - TSM — Portal "Mi TSM" (Tecno San Martín) |
 | Phase | Fase 2 |
-| Status | Approved by Luciano 06/11/2026. Committed as `docs/prd-fase-2.md` by `TSM-F2-02` |
+| Status | Cerrado (final, v1.0, TSM-F2-09A, 24/11/2026). Approved by Luciano 06/11/2026; committed as `docs/prd-fase-2.md` by `TSM-F2-02` |
 | Sources | TSM-DEV-F2-BRIEF v1.0, TSM-HANDOFF-F1-DEV v1.0, TSM-HANDOFF-F1-PM v1.0, Luciano's answers 06/11/2026 (Q1–Q14, P1, P2) |
 | Date | 06/11/2026 |
 
-Change log: v0.10 — end-to-end and isolation tests (TSM-F2-08): one continuous receipts journey in e2e and an isolation suite for the gaps of the earlier suites; tests only, no bug found. v0.9 — Estado de firmas built (TSM-F2-06): a second view of Recibos at `/recibos/estado`, on the same period as Carga; rows are the active Empleados plus any account with a receipt in the period (tagged Inactiva when deactivated); the receipt detail (current file, signature evidence, DNI overrides, replaced files); the "Recibos sin firmar" card counts distinct employees with a pending receipt in a published or closed period, deactivated accounts included, drafts never; no migration. v0.8 — Mis Recibos built (TSM-F2-05): "Ver" opens the PDF in a new tab (no download offered before signing); signing time is server time checked by the database within 2 minutes; the signing statement; the stamp name comes from the legajo; a minimum drawing for a signature; the signature is stamped with a transparent background. v0.7 — Carga de recibos built (TSM-F2-04): rows are active Empleado accounts only; replaced files stay in storage; no period deletion; the receipts screen's functions run for at most 30 seconds. v0.6 — libraries chosen (TSM-F2-07): `unpdf` for the DNI text check and `@cantoo/pdf-lib` for the signature stamp, server-only; signature drawing and drag-and-drop use no library. v0.5 — storage defined (TSM-F2-03): two private buckets, `recibos` (PDF, 10 MB) and `firmas` (PNG, 1 MB), owner-first path layouts enforced by the database. v0.4 — approved; employee notification is a pending-receipts counter on the Mis Recibos menu item (no new notifications table); dependency security update added as the first piece. v0.3 — P1 closed (view before signing, download after); P2 closed (signed PDF replaces the unsigned file). No open items. v0.2 — decisions Q1–Q14 applied; two items left open for clarification (**[P1]** view before signing, **[P2]** keep original after signing). v0.1 — initial draft.
+Change log: v1.0 — Fase 2 closed (TSM-F2-09A, Luciano's decisions 24/11/2026): status Cerrado; RF-24 (email) moved out of Fase 2 to after Fase 3 (section 8, Log `rec9TopAVDUjhhhj3`); the ZIP bulk download listed as a Log item after Fase 2 (`recA8tyy9l94XvevP`); "Entregado en Fase 2" and "Pendientes antes de la salida a producción" added (sections 10 and 11); no requirement of the delivered pieces changed. v0.10 — end-to-end and isolation tests (TSM-F2-08): one continuous receipts journey in e2e and an isolation suite for the gaps of the earlier suites; tests only, no bug found. v0.9 — Estado de firmas built (TSM-F2-06): a second view of Recibos at `/recibos/estado`, on the same period as Carga; rows are the active Empleados plus any account with a receipt in the period (tagged Inactiva when deactivated); the receipt detail (current file, signature evidence, DNI overrides, replaced files); the "Recibos sin firmar" card counts distinct employees with a pending receipt in a published or closed period, deactivated accounts included, drafts never; no migration. v0.8 — Mis Recibos built (TSM-F2-05): "Ver" opens the PDF in a new tab (no download offered before signing); signing time is server time checked by the database within 2 minutes; the signing statement; the stamp name comes from the legajo; a minimum drawing for a signature; the signature is stamped with a transparent background. v0.7 — Carga de recibos built (TSM-F2-04): rows are active Empleado accounts only; replaced files stay in storage; no period deletion; the receipts screen's functions run for at most 30 seconds. v0.6 — libraries chosen (TSM-F2-07): `unpdf` for the DNI text check and `@cantoo/pdf-lib` for the signature stamp, server-only; signature drawing and drag-and-drop use no library. v0.5 — storage defined (TSM-F2-03): two private buckets, `recibos` (PDF, 10 MB) and `firmas` (PNG, 1 MB), owner-first path layouts enforced by the database. v0.4 — approved; employee notification is a pending-receipts counter on the Mis Recibos menu item (no new notifications table); dependency security update added as the first piece. v0.3 — P1 closed (view before signing, download after); P2 closed (signed PDF replaces the unsigned file). No open items. v0.2 — decisions Q1–Q14 applied; two items left open for clarification (**[P1]** view before signing, **[P2]** keep original after signing). v0.1 — initial draft.
 
 ---
 
@@ -33,7 +33,7 @@ Admins upload salary receipts by period. Each employee views, downloads and elec
 
 ### 4.1 Períodos
 - RF-01. The Admin creates a period by choosing month and year. One period per month. New periods start in **borrador**.
-- RF-02. **Publicar.** Employees see nothing of a period until the Admin publishes it. Receipts uploaded to an already published period become visible on upload. Visibility drives the employee's pending counter (RF-23) and, later, one email per newly visible receipt (RF-24).
+- RF-02. **Publicar.** Employees see nothing of a period until the Admin publishes it. Receipts uploaded to an already published period become visible on upload. Visibility drives the employee's pending counter (RF-23) and, after Fase 3, one email per newly visible receipt (RF-24, out of Fase 2: section 8).
 - RF-03. **Cerrar.** A closed period accepts no uploads or replacements. Employees can still view and sign.
 - RF-04. **Reabrir.** An Admin can re-open a closed period. Who and when is logged and shown in the period history.
 - There is no period deletion. A period created by mistake stays as an empty borrador, which no employee sees.
@@ -81,7 +81,7 @@ Admins upload salary receipts by period. Each employee views, downloads and elec
 
 ### 4.6 Notificaciones
 - RF-23. In-app notice: the "Mis Recibos" menu item shows a counter with the number of the employee's receipts that are visible and unsigned. It is derived from the receipts data; there is no notifications table. The existing Admin bell (Aprobaciones) is not changed.
-- RF-24. Email from `no-reply@` on TSM's domain, through a transactional provider owned by TSM. Provider credentials and sender address are environment configuration only. Built last; nothing else depends on it. Domain, DNS access and provider: pending from Luciano.
+- RF-24. Email notification: moved out of Fase 2 to after Fase 3 (24/11/2026); see section 8. RF-23 is the only notification Fase 2 delivers.
 
 ## 5. Signature evidence
 
@@ -128,7 +128,7 @@ Written only through a SECURITY DEFINER function with `search_path = ''`, execut
 | 4 | F2-04 | Carga de recibos with DNI check, replacement, publish/close/re-open |
 | 5 | F2-05 | Mis Recibos, signature registration and signing |
 | 6 | F2-06 | Estado de firmas + KPI card on Legajos |
-| 7 | — | Email notification (when TSM's domain and provider are available) |
+| 7 | — | Email notification: moved to after Fase 3 (section 8), not built |
 | 8 | F2-08 | E2E and isolation suite |
 | 9 | F2-09 | Phase close |
 
@@ -140,6 +140,14 @@ Written only through a SECURITY DEFINER function with `search_path = ''`, execut
 - Granting employees their login.
 - Production hardening, backups, retention, DB sizing (Fase 3).
 
+### Fuera de alcance: después de la Fase 3
+
+- **Email notification (RF-24)**, decided 24/11/2026, Log record `rec9TopAVDUjhhhj3`. Parameters as decided: one email per receipt when it becomes visible to the employee (on publish, or on upload to an already published period); sent from `no-reply@` on TSM's domain through a transactional provider owned by TSM; provider credentials and sender address are environment configuration only; nothing else depends on it. Pending from Luciano: domain, DNS access and provider.
+
+### Log items after Fase 2
+
+- **ZIP bulk download** of a period's receipts: Log record `recA8tyy9l94XvevP`. Not built.
+
 ## 9. Definition of Done
 
 As in TSM-DEV-F2-BRIEF §9: CI green on every job; boundary test per new Server Action; RLS and storage isolation tests; es-AR copy centralized; no secrets; types regenerated after each migration; migrations applied through `TSM-F2-PUSH-NN` with Local = Remote before and after; clean Codex audit; visual matrix light/dark × 1280/390 with no horizontal scroll; phase close with full audit, Constitution bump and Fase 3 handoff notes.
@@ -149,3 +157,28 @@ As in TSM-DEV-F2-BRIEF §9: CI green on every job; boundary test per new Server 
 - **Journey (e2e):** `e2e/recibos-recorrido.spec.ts`, one continuous story with an Admin and two employees: draft period, uploads with the DNI found, publish; the employee sees only their receipt and the counter, "Ver" with no download; drawing and signing (stamp line, transparent signature, counter, download); Estado de firmas and the Legajos card; replacement of a signed receipt and signing again, with the replaced file in the Detalle; close (no uploads), signing in a closed period, re-open; an upload with the DNI not found accepted, the override shown in the Detalle. It runs in the `chromium` Playwright project, not `serial`, because the serial files may run at the same time and `recibos-sin-firmar.serial.spec.ts` asserts the exact global card number.
 - **Isolation (integration):** `tests/integration/recibos-aislamiento.test.ts`, for what the access matrix and the receipt suites did not already cover: listing another employee's folders; a file only an override references; an employee's actions on another employee's ids answer and behave (recorded I/O) exactly as for a nonexistent id; the wrong role refused on every receipt action with only the guard's reads; a draft period through the Mis Recibos reads and actions; every link a 5-minute signed URL (the token's `exp` claim); no action response carrying file bytes.
 - **Bugs found:** none.
+
+## 10. Entregado en Fase 2
+
+| Piece | What | PR |
+|---|---|---|
+| TSM-F2-SEC-01 | Security update of existing dependencies | #24 |
+| TSM-F2-SEC-02 | Strict Server Action inputs, group E write module, bell test cleanup (Fase 1 items) | #25 |
+| F2-02 | Receipts schema and RLS (periods, receipts, signatures, evidence, history, overrides, logs) | #26 |
+| F2-03 | Private `recibos` and `firmas` buckets, storage policies, signed URLs | #27 |
+| F2-07 | PDF libraries behind server-only wrappers | #28 |
+| F2-04 | Carga de recibos: DNI check, replacement, override, publish, close, re-open | #29 |
+| F2-05 | Mis Recibos: view, signature registration, signing with the stamp, pending counter | #30 |
+| — | Frozen page header while scrolling (UI) | #31 |
+| F2-06 | Estado de firmas, receipt detail, "Recibos sin firmar" card on Legajos | #32 |
+| F2-08 | End-to-end journey and isolation suite | #33 |
+
+The phase close (TSM-F2-09A) also put each integration test's cleanup in `finally` and fixed the dev-only dependency advisories within their major versions; no behavior change.
+
+## 11. Pendientes antes de la salida a producción
+
+- **Supabase paid plan**, so the project is not paused by the free plan's inactivity limit.
+- **JWT expiry** checked in the production Supabase settings.
+- **Final Admin accounts** for TSM.
+- **Credential rotations:** Supabase access token, database password, Admin password.
+- **Employees' first access:** the Admins create each employee's account and temporary password in Usuarios.
