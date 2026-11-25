@@ -10,6 +10,7 @@ import type { Database } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
 import { nombreVisible, ordenarPersonas } from "./carga-datos";
 import { crearUrlFirmadaFirma, crearUrlFirmadaRecibo } from "./signed-url";
+import { admiteAguinaldo, tiposDelMes, type TipoRecibo } from "./tipo-recibo";
 
 // Estado de firmas (F2-06, PRD Fase 2 RF-19 to RF-22), Admin only.
 //
@@ -72,10 +73,23 @@ export function parteAscii(texto: string | null | undefined): string {
     .replace(/^-+|-+$/g, "");
 }
 
-// Recibo-{Apellido}-{MM}-{AAAA}.pdf; a replaced file adds -reemplazado-{n}
-// (n: 1 for the first file replaced). Without a surname: Recibo-{MM}-{AAAA}.
-export function nombreArchivoRecibo(input: { apellido: string | null; mes: number; anio: number; reemplazo?: number }): string {
-  const partes = ["Recibo", parteAscii(input.apellido), String(input.mes).padStart(2, "0"), String(input.anio)].filter(Boolean);
+// Recibo-{Apellido}-{MM}-{AAAA}.pdf, and Recibo-{Apellido}-Aguinaldo-{MM}-{AAAA}.pdf
+// for the aguinaldo (CR-7); a replaced file adds -reemplazado-{n} (n: 1 for
+// the first file replaced). Without a surname: Recibo-{MM}-{AAAA}.
+export function nombreArchivoRecibo(input: {
+  apellido: string | null;
+  mes: number;
+  anio: number;
+  tipo?: TipoRecibo;
+  reemplazo?: number;
+}): string {
+  const partes = [
+    "Recibo",
+    parteAscii(input.apellido),
+    input.tipo === "aguinaldo" ? "Aguinaldo" : "",
+    String(input.mes).padStart(2, "0"),
+    String(input.anio),
+  ].filter(Boolean);
   const sufijo = input.reemplazo === undefined ? "" : `-reemplazado-${input.reemplazo}`;
   return `${partes.join("-")}${sufijo}.pdf`;
 }
@@ -122,6 +136,15 @@ async function personasDe(client: Client, ids: readonly string[]): Promise<Perso
 // ---------------------------------------------------------------------------
 // Estado de firmas of a period (RF-19, decision 6)
 // ---------------------------------------------------------------------------
+// One receipt type of a row (CR-7): its state, dates and Detalle handle.
+export type ReciboDeFila = {
+  tipo: TipoRecibo;
+  reciboId: string | null;
+  estado: EstadoFirmaFila;
+  firmadoAt: string | null;
+  cargadoAt: string | null;
+};
+
 export type FilaEstado = {
   // Handles only (React key, the Detalle link); never shown.
   empleadoId: string;
@@ -133,36 +156,66 @@ export type FilaEstado = {
   // dd/mm/aaaa HH:mm.
   firmadoAt: string | null;
   cargadoAt: string | null;
+  // One per receipt type of the month (sueldo first; the aguinaldo in June
+  // and December). The fields above are the sueldo receipt's.
+  recibos: ReciboDeFila[];
 };
 
-export type EstadoPeriodo = { filas: FilaEstado[]; conteos: Conteos };
+// conteos: the sueldo receipts; conteosAguinaldo: June and December only.
+export type EstadoPeriodo = { filas: FilaEstado[]; conteos: Conteos; conteosAguinaldo: Conteos | null };
 
-type ReciboFila = { id: string; empleado_id: string; estado: ReciboEstado; firmado_at: string | null; cargado_at: string };
+type ReciboFila = {
+  id: string;
+  empleado_id: string;
+  tipo: TipoRecibo;
+  estado: ReciboEstado;
+  firmado_at: string | null;
+  cargado_at: string;
+};
+
+function deFila(tipo: TipoRecibo, recibo: ReciboFila | undefined): ReciboDeFila {
+  return {
+    tipo,
+    reciboId: recibo?.id ?? null,
+    estado: estadoFirmaDe(recibo),
+    firmadoAt: recibo?.estado === "firmado" ? fechaHoraCorta(recibo.firmado_at) : null,
+    cargadoAt: fechaHoraCorta(recibo?.cargado_at ?? null),
+  };
+}
+
+// The counts of one type over the rows (a missing aguinaldo is sin_recibo).
+export function contarTipo(filas: readonly FilaEstado[], tipo: TipoRecibo): Conteos {
+  return contarEstados(filas.flatMap((fila) => fila.recibos.filter((recibo) => recibo.tipo === tipo)));
+}
 
 // Rows: every active Empleado, plus every account with a receipt in the
 // period even if it is no longer active (tagged), so no receipt is hidden.
+// mes: the period's month, for its receipt types (CR-7).
 export function armarFilas(
   activos: readonly string[],
   recibos: readonly ReciboFila[],
   inactivas: ReadonlySet<string>,
   personas: readonly Persona[],
+  mes: number,
 ): FilaEstado[] {
-  const reciboDe = new Map(recibos.map((recibo) => [recibo.empleado_id, recibo]));
+  const reciboDe = new Map(recibos.map((recibo) => [`${recibo.empleado_id}:${recibo.tipo}`, recibo]));
   const ids = new Set([...activos, ...recibos.map((recibo) => recibo.empleado_id)]);
   const porId = new Map(personas.map((persona) => [persona.id, persona]));
   const ordenadas = ordenarPersonas(
     [...ids].map((id) => porId.get(id) ?? { id, nombres: null, apellido: null, email: null }),
   );
   return ordenadas.map((persona) => {
-    const recibo = reciboDe.get(persona.id);
+    const porTipo = tiposDelMes(mes).map((tipo) => deFila(tipo, reciboDe.get(`${persona.id}:${tipo}`)));
+    const sueldo = porTipo[0];
     return {
       empleadoId: persona.id,
-      reciboId: recibo?.id ?? null,
+      reciboId: sueldo.reciboId,
       nombre: nombreVisible(persona),
-      inactiva: recibo !== undefined && inactivas.has(persona.id),
-      estado: estadoFirmaDe(recibo),
-      firmadoAt: recibo?.estado === "firmado" ? fechaHoraCorta(recibo.firmado_at) : null,
-      cargadoAt: fechaHoraCorta(recibo?.cargado_at ?? null),
+      inactiva: porTipo.some((recibo) => recibo.reciboId !== null) && inactivas.has(persona.id),
+      estado: sueldo.estado,
+      firmadoAt: sueldo.firmadoAt,
+      cargadoAt: sueldo.cargadoAt,
+      recibos: porTipo,
     };
   });
 }
@@ -173,15 +226,17 @@ export async function cargarEstadoPeriodo(periodoId: string): Promise<EstadoPeri
   // Only Empleado accounts take part in receipts (PRD Fase 2 RF-05,
   // decision 1): the owner's role is filtered in the query itself, so a
   // receipt owned by any other role never becomes a row.
-  const [perfiles, recibos] = await Promise.all([
+  const [periodo, perfiles, recibos] = await Promise.all([
+    client.from("recibo_periodos").select("mes").eq("id", periodoId).maybeSingle(),
     client.from("profiles").select("id").eq("role", "empleado").eq("estado_cuenta", "activa"),
     client
       .from("recibos")
-      .select("id, empleado_id, estado, firmado_at, cargado_at, profiles!recibos_empleado_id_fkey!inner(role, estado_cuenta)")
+      .select("id, empleado_id, tipo, estado, firmado_at, cargado_at, profiles!recibos_empleado_id_fkey!inner(role, estado_cuenta)")
       .eq("periodo_id", periodoId)
       .eq("profiles.role", "empleado"),
   ]);
-  if (perfiles.error || recibos.error) return null;
+  if (periodo.error || !periodo.data || perfiles.error || recibos.error) return null;
+  const mes = periodo.data.mes;
   const activos = (perfiles.data ?? []).map((perfil) => perfil.id);
   const activosSet = new Set(activos);
   const filasRecibo = recibos.data ?? [];
@@ -195,8 +250,12 @@ export async function cargarEstadoPeriodo(periodoId: string): Promise<EstadoPeri
 
   const personas = await personasDe(client, [...activos, ...otros]);
   if (!personas) return null;
-  const filas = armarFilas(activos, filasRecibo, inactivas, personas);
-  return { filas, conteos: contarEstados(filas) };
+  const filas = armarFilas(activos, filasRecibo, inactivas, personas, mes);
+  return {
+    filas,
+    conteos: contarTipo(filas, "sueldo"),
+    conteosAguinaldo: admiteAguinaldo(mes) ? contarTipo(filas, "aguinaldo") : null,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -204,6 +263,7 @@ export async function cargarEstadoPeriodo(periodoId: string): Promise<EstadoPeri
 // ---------------------------------------------------------------------------
 export type DetalleRecibo = {
   reciboId: string;
+  tipo: TipoRecibo;
   nombre: string;
   periodo: { anio: number; mes: number; estado: PeriodoEstado };
   actual: { estado: ReciboEstado; cargadoAt: string | null; cargadoPor: string };
@@ -226,6 +286,7 @@ export type DetalleRecibo = {
 type ReciboDetalle = {
   id: string;
   empleado_id: string;
+  tipo: TipoRecibo;
   estado: ReciboEstado;
   cargado_at: string;
   cargado_por: string;
@@ -268,6 +329,7 @@ export function armarDetalle(
   }
   return {
     reciboId: recibo.id,
+    tipo: recibo.tipo,
     nombre: nombre(recibo.empleado_id),
     periodo: recibo.recibo_periodos,
     actual: { estado: recibo.estado, cargadoAt: fechaHoraCorta(recibo.cargado_at), cargadoPor: nombre(recibo.cargado_por) },
@@ -302,7 +364,7 @@ export async function cargarDetalleRecibo(reciboId: string): Promise<DetalleReci
   const client = await createClient();
   const leido = await client
     .from("recibos")
-    .select("id, empleado_id, estado, cargado_at, cargado_por, firmado_at, firma_id, recibo_periodos(anio, mes, estado)")
+    .select("id, empleado_id, tipo, estado, cargado_at, cargado_por, firmado_at, firma_id, recibo_periodos(anio, mes, estado)")
     .eq("id", reciboId)
     .maybeSingle();
   if (leido.error || !leido.data) return null;
@@ -384,21 +446,21 @@ export type ArchivoAdmin = { origen: "actual" | "historial"; id: string; modo: "
 
 const fallo = (error: string): { ok: false; error: string } => ({ ok: false, error });
 
-type Ubicado = { path: string; empleadoId: string; periodo: { anio: number; mes: number }; reemplazo?: number };
+type Ubicado = { path: string; empleadoId: string; tipo: TipoRecibo; periodo: { anio: number; mes: number }; reemplazo?: number };
 
 async function ubicarArchivo(client: Client, input: ArchivoAdmin): Promise<Ubicado | null> {
   if (input.origen === "actual") {
     const { data, error } = await client
       .from("recibos")
-      .select("archivo_path, empleado_id, recibo_periodos(anio, mes)")
+      .select("archivo_path, empleado_id, tipo, recibo_periodos(anio, mes)")
       .eq("id", input.id)
       .maybeSingle();
     if (error || !data?.recibo_periodos) return null;
-    return { path: data.archivo_path, empleadoId: data.empleado_id, periodo: data.recibo_periodos };
+    return { path: data.archivo_path, empleadoId: data.empleado_id, tipo: data.tipo, periodo: data.recibo_periodos };
   }
   const { data, error } = await client
     .from("recibo_historial")
-    .select("archivo_path, empleado_id, recibo_id, recibo_periodos(anio, mes)")
+    .select("archivo_path, empleado_id, recibo_id, tipo, recibo_periodos(anio, mes)")
     .eq("id", input.id)
     .maybeSingle();
   if (error || !data?.recibo_periodos) return null;
@@ -411,7 +473,7 @@ async function ubicarArchivo(client: Client, input: ArchivoAdmin): Promise<Ubica
   if (hermanos.error) return null;
   const indice = (hermanos.data ?? []).findIndex((h) => h.id === input.id);
   if (indice < 0) return null;
-  return { path: data.archivo_path, empleadoId: data.empleado_id, periodo: data.recibo_periodos, reemplazo: indice + 1 };
+  return { path: data.archivo_path, empleadoId: data.empleado_id, tipo: data.tipo, periodo: data.recibo_periodos, reemplazo: indice + 1 };
 }
 
 export async function urlArchivoAdmin(client: Client, input: ArchivoAdmin): Promise<ActionResult<{ url: string }>> {
@@ -423,6 +485,7 @@ export async function urlArchivoAdmin(client: Client, input: ArchivoAdmin): Prom
     if (legajo.error) return fallo(e.verFallo);
     download = nombreArchivoRecibo({
       apellido: legajo.data?.apellido ?? null,
+      tipo: archivo.tipo,
       ...archivo.periodo,
       ...(archivo.reemplazo === undefined ? {} : { reemplazo: archivo.reemplazo }),
     });

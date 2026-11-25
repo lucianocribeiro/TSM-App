@@ -19,7 +19,7 @@ export default async function RecibosPage({ searchParams }: RecibosPageProps) {
   const supabase = await createClient();
   const [periodos, { periodo }] = await Promise.all([listarPeriodos(supabase), searchParams]);
   const elegido = periodos?.find((p) => p.id === periodo) ?? periodos?.[0] ?? null;
-  const filas = elegido ? await filasDelPeriodo(supabase, elegido.id) : [];
+  const filas = elegido ? await filasDelPeriodo(supabase, elegido) : [];
   return (
     <CargaRecibosScreen
       periodos={periodos ?? []}

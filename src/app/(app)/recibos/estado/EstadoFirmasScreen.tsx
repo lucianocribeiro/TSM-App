@@ -41,7 +41,11 @@ export function EstadoFirmasScreen({ periodos, periodo, estado, listaFallo, deta
   // The receipt whose detail the Admin closed, until the URL drops it.
   const [cerrado, setCerrado] = useState<string | null>(null);
   const filas = useMemo(() => estado?.filas ?? [], [estado]);
-  const visibles = useMemo(() => (filtro === "todos" ? filas : filas.filter((fila) => fila.estado === filtro)), [filas, filtro]);
+  // A filter matches a row by any of its receipt types (CR-7).
+  const visibles = useMemo(
+    () => (filtro === "todos" ? filas : filas.filter((fila) => fila.recibos.some((recibo) => recibo.estado === filtro))),
+    [filas, filtro],
+  );
   const base = periodo ? `${RUTA}?periodo=${periodo.id}` : RUTA;
 
   function cerrarDetalle() {
@@ -105,6 +109,15 @@ export function EstadoFirmasScreen({ periodos, periodo, estado, listaFallo, deta
                 sinRecibo: String(estado.conteos.sin_recibo),
               })}
             </p>
+            {estado.conteosAguinaldo ? (
+              <p className="-mt-2 text-[14px] tabular-nums text-ink-soft" data-testid="conteo-estado-aguinaldo">
+                {formatCopy(te.conteoAguinaldo, {
+                  firmados: String(estado.conteosAguinaldo.firmado),
+                  pendientes: String(estado.conteosAguinaldo.pendiente),
+                  sinRecibo: String(estado.conteosAguinaldo.sin_recibo),
+                })}
+              </p>
+            ) : null}
             <SegmentedFilter
               label={te.filtros.label}
               options={FILTROS.map((value) => ({ value, label: te.filtros.opciones[value] }))}
@@ -125,7 +138,7 @@ export function EstadoFirmasScreen({ periodos, periodo, estado, listaFallo, deta
             ) : (
               <ul aria-label={te.tabla.label} className="rounded-md border border-line bg-surface">
                 {visibles.map((fila) => (
-                  <FilaFirma key={fila.empleadoId} fila={fila} href={fila.reciboId ? `${base}&recibo=${fila.reciboId}` : null} onAbrir={() => setCerrado(null)} />
+                  <FilaFirma key={fila.empleadoId} fila={fila} base={base} onAbrir={() => setCerrado(null)} />
                 ))}
               </ul>
             )}
@@ -137,7 +150,50 @@ export function EstadoFirmasScreen({ periodos, periodo, estado, listaFallo, deta
   );
 }
 
-function FilaFirma({ fila, href, onAbrir }: { fila: FilaEstado; href: string | null; onAbrir: () => void }) {
+// One employee. June and December (CR-7): one line per receipt type, each
+// with its own state, signing time and Detalle; a missing aguinaldo is a
+// plain "Sin recibo". data-estado is the sueldo receipt's.
+function FilaFirma({ fila, base, onAbrir }: { fila: FilaEstado; base: string; onAbrir: () => void }) {
+  const href = (reciboId: string | null) => (reciboId ? `${base}&recibo=${reciboId}` : null);
+  if (fila.recibos.length > 1) {
+    return (
+      <li
+        aria-label={fila.nombre}
+        data-testid="fila-estado"
+        data-estado={fila.estado}
+        className="flex flex-col gap-3 border-b border-line-soft px-[18px] py-[14px] last:border-b-0 md:flex-row md:items-start md:gap-5"
+      >
+        <div className="flex min-w-0 flex-wrap items-center gap-2 md:w-[38%]">
+          <p className="min-w-0 break-words text-[15px]">{fila.nombre}</p>
+          {fila.inactiva ? <StatusBadge label={te.inactiva} tone="secondary" className="shrink-0" /> : null}
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col gap-3">
+          {fila.recibos.map((recibo) => (
+            <div
+              key={recibo.tipo}
+              role="group"
+              aria-label={te.tipos[recibo.tipo]}
+              data-testid="tipo-estado"
+              data-tipo={recibo.tipo}
+              data-estado={recibo.estado}
+              className="flex min-w-0 flex-col gap-2 md:flex-row md:items-center md:gap-4"
+            >
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
+                <span className="text-[13px] font-medium text-ink-soft">{te.tipos[recibo.tipo]}</span>
+                <StatusBadge label={te.estados[recibo.estado]} tone={recibo.estado === "firmado" ? "active" : "secondary"} className="shrink-0" />
+                {recibo.firmadoAt ? (
+                  <span className="text-[14px] tabular-nums text-ink-soft" data-testid="firmado-at">
+                    {formatCopy(te.firmadoEl, { fecha: recibo.firmadoAt })}
+                  </span>
+                ) : null}
+              </div>
+              <EnlaceDetalle href={href(recibo.reciboId)} onAbrir={onAbrir} nombre={fila.nombre} aguinaldo={recibo.tipo === "aguinaldo"} />
+            </div>
+          ))}
+        </div>
+      </li>
+    );
+  }
   return (
     <li
       aria-label={fila.nombre}
@@ -157,18 +213,23 @@ function FilaFirma({ fila, href, onAbrir }: { fila: FilaEstado; href: string | n
           </span>
         ) : null}
       </div>
-      {href ? (
-        <Link
-          href={href}
-          scroll={false}
-          onClick={onAbrir}
-          aria-label={formatCopy(te.detalleDe, { nombre: fila.nombre })}
-          className={buttonClassName("secondary", "self-start md:self-auto")}
-        >
-          {te.detalle}
-        </Link>
-      ) : null}
+      <EnlaceDetalle href={href(fila.reciboId)} onAbrir={onAbrir} nombre={fila.nombre} aguinaldo={false} />
     </li>
+  );
+}
+
+function EnlaceDetalle({ href, onAbrir, nombre, aguinaldo }: { href: string | null; onAbrir: () => void; nombre: string; aguinaldo: boolean }) {
+  if (!href) return null;
+  return (
+    <Link
+      href={href}
+      scroll={false}
+      onClick={onAbrir}
+      aria-label={formatCopy(aguinaldo ? te.detalleDeAguinaldo : te.detalleDe, { nombre })}
+      className={buttonClassName("secondary", "self-start md:self-auto")}
+    >
+      {te.detalle}
+    </Link>
   );
 }
 
@@ -214,7 +275,7 @@ function DetalleDialog({ detalle, open, onClose }: { detalle: DetalleRecibo; ope
     <Dialog
       open={open}
       onClose={onClose}
-      title={formatCopy(d.title, { nombre: detalle.nombre, periodo: etiquetaPeriodo(detalle.periodo) })}
+      title={formatCopy(detalle.tipo === "aguinaldo" ? d.titleAguinaldo : d.title, { nombre: detalle.nombre, periodo: etiquetaPeriodo(detalle.periodo) })}
       className="max-h-[calc(100dvh-32px)] max-w-[640px] overflow-y-auto"
       footer={
         <Button variant="secondary" onClick={onClose}>

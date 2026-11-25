@@ -24,6 +24,9 @@ type FirmaVista = { url: string; version: number };
 type MisRecibosScreenProps = { recibos: ReciboEmpleado[]; firmaInicial: FirmaVista | null; tieneFirma: boolean; listaFallo: boolean };
 
 const etiqueta = (r: Pick<ReciboEmpleado, "anio" | "mes">) => `${String(r.mes).padStart(2, "0")}/${r.anio}`;
+// "Recibo de sueldo MM/AAAA" or "Recibo de aguinaldo (SAC) MM/AAAA" (CR-7).
+const nombreRecibo = (r: Pick<ReciboEmpleado, "anio" | "mes" | "tipo">) =>
+  formatCopy(r.tipo === "aguinaldo" ? t.lista.periodoAguinaldo : t.lista.periodo, { periodo: etiqueta(r) });
 
 type Aviso = { texto: string; error: boolean };
 
@@ -113,7 +116,10 @@ export function MisRecibosScreen({ recibos, firmaInicial, tieneFirma, listaFallo
             setDibujando({ despues: () => setFirmando(recibo) });
           }}
           onFirmado={() => {
-            setAviso({ texto: formatCopy(t.firmar.exito, { periodo: etiqueta(firmando) }), error: false });
+            setAviso({
+              texto: formatCopy(firmando.tipo === "aguinaldo" ? t.firmar.exitoAguinaldo : t.firmar.exito, { periodo: etiqueta(firmando) }),
+              error: false,
+            });
             setFirmando(null);
             router.refresh();
           }}
@@ -157,13 +163,13 @@ function FilaRecibo({ recibo, onFirmar, onAviso }: { recibo: ReciboEmpleado; onF
 
   return (
     <li
-      aria-label={formatCopy(t.lista.periodo, { periodo: etiqueta(recibo) })}
+      aria-label={nombreRecibo(recibo)}
       data-testid="mi-recibo"
       className="flex flex-col gap-3 border-b border-line-soft px-[18px] py-[14px] last:border-b-0 sm:flex-row sm:items-center sm:justify-between"
     >
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex flex-wrap items-center gap-3">
-          <p className="text-[15px] tabular-nums">{formatCopy(t.lista.periodo, { periodo: etiqueta(recibo) })}</p>
+          <p className="text-[15px] tabular-nums">{nombreRecibo(recibo)}</p>
           <StatusBadge label={firmado ? t.estados.firmado : t.estados.pendiente} tone={firmado ? "secondary" : "active"} />
         </div>
         {cuando ? <p className="text-[12.5px] italic text-ink-soft">{formatCopy(t.lista.firmadoEl, cuando)}</p> : null}
@@ -325,7 +331,7 @@ function ConfirmarDialog({
       onClose={() => {
         if (!pendiente) onCerrar();
       }}
-      title={formatCopy(t.firmar.title, { periodo: etiqueta(recibo) })}
+      title={formatCopy(recibo.tipo === "aguinaldo" ? t.firmar.titleAguinaldo : t.firmar.title, { periodo: etiqueta(recibo) })}
       footer={
         <>
           <Button variant="secondary" onClick={onCerrar} disabled={pendiente}>

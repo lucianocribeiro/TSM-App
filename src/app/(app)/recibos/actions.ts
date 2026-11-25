@@ -8,6 +8,7 @@ import { copy } from "@/lib/copy/es-AR";
 import { copyRecibos } from "@/lib/copy/recibos";
 import { descartar, mensajeDeFuncion, prepararSubida, registrar, urlRecibo, type SubidaPreparada } from "@/lib/recibos/carga";
 import { MOTIVOS_DNI, type ResultadoRegistro } from "@/lib/recibos/carga-flujo";
+import { TIPOS_RECIBO } from "@/lib/recibos/tipo-recibo";
 import { createClient } from "@/lib/supabase/server";
 
 // Server Actions of /recibos, Carga de recibos (PRD Fase 2 RF-01 to RF-12).
@@ -27,16 +28,20 @@ const NUEVO_PERIODO = z.strictObject({
   anio: z.number().int().min(2000).max(2100),
   mes: z.number().int().min(1).max(12),
 });
+// tipo: the receipt type (CR-7); tipoArchivo: the declared MIME type.
+const TIPO = z.enum(TIPOS_RECIBO);
 const SUBIDA = z.strictObject({
   periodoId: uuid,
   empleadoId: uuid,
+  tipo: TIPO,
   tamano: z.number().int(),
-  tipo: z.string().max(255),
+  tipoArchivo: z.string().max(255),
 });
 const PATH = z.string().min(1).max(255);
 const REGISTRO = z.strictObject({
   periodoId: uuid,
   empleadoId: uuid,
+  tipo: TIPO,
   path: PATH,
   confirmarDni: z.enum(MOTIVOS_DNI).optional(),
   confirmarReemplazo: z.boolean().optional(),

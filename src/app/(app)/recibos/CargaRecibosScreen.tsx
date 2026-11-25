@@ -14,7 +14,8 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatCopy } from "@/lib/copy/format";
 import { copyRecibos } from "@/lib/copy/recibos";
 import { pasoSiguiente, responder, type Confirmaciones, type Paso } from "@/lib/recibos/carga-flujo";
-import type { FilaCarga, PeriodoVista } from "@/lib/recibos/carga-datos";
+import type { FilaCarga, PeriodoVista, ReciboCarga } from "@/lib/recibos/carga-datos";
+import type { TipoRecibo } from "@/lib/recibos/tipo-recibo";
 import { etiquetaPeriodo } from "@/lib/recibos/etiqueta";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -46,7 +47,8 @@ export function CargaRecibosScreen({ periodos, periodo, filas, listaFallo }: Car
   const router = useRouter();
   const [aviso, setAviso] = useState<string | null>(null);
   const [creando, setCreando] = useState(false);
-  const conRecibo = filas.filter((fila) => fila.estado !== "sin_recibo").length;
+  // The sueldo receipts (every month), as before CR-7.
+  const conRecibo = filas.filter((fila) => fila.recibos.some((r) => r.tipo === "sueldo" && r.estado !== "sin_recibo")).length;
   const abierto = periodo !== null && periodo.estado !== "cerrado";
 
   return (
@@ -291,12 +293,57 @@ function NuevoPeriodoDialog({
 }
 
 // ---------------------------------------------------------------------------
-// One employee: state, drop zone and the upload flow
+// One employee: a slot per receipt type of the month (CR-7: sueldo, and the
+// aguinaldo in June and December), each with its own upload flow
 // ---------------------------------------------------------------------------
 type Fase = "libre" | "subiendo" | "verificando";
 type Pregunta = { paso: Exclude<Paso, { tipo: "listo" }>; path: string; confirmaciones: Confirmaciones };
 
 function FilaRecibo({ fila, periodo, editable }: { fila: FilaCarga; periodo: PeriodoVista; editable: boolean }) {
+  const varios = fila.recibos.length > 1;
+  return (
+    <li
+      aria-label={fila.nombre}
+      data-testid="fila-recibo"
+      className="flex flex-col gap-3 border-b border-line-soft px-[18px] py-[14px] last:border-b-0 md:flex-row md:items-start md:gap-5"
+    >
+      <div className="flex min-w-0 items-center justify-between gap-3 md:w-[38%] md:pt-[6px]">
+        <p className="min-w-0 break-words text-[15px]">{fila.nombre}</p>
+        {varios ? null : <BadgeRecibo recibo={fila.recibos[0]} />}
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-4">
+        {fila.recibos.map((recibo) => (
+          <SlotRecibo key={recibo.tipo} fila={fila} recibo={recibo} periodo={periodo} editable={editable} conTipo={varios} />
+        ))}
+      </div>
+    </li>
+  );
+}
+
+function BadgeRecibo({ recibo }: { recibo: ReciboCarga }) {
+  return (
+    <StatusBadge
+      label={t.estadosFila[recibo.estado]}
+      tone={recibo.estado === "sin_recibo" ? "secondary" : "active"}
+      className="shrink-0"
+    />
+  );
+}
+
+function SlotRecibo({
+  fila,
+  recibo,
+  periodo,
+  editable,
+  conTipo,
+}: {
+  fila: FilaCarga;
+  recibo: ReciboCarga;
+  periodo: PeriodoVista;
+  editable: boolean;
+  // Two slots: each shows its type and its own badge.
+  conTipo: boolean;
+}) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [fase, setFase] = useState<Fase>("libre");
@@ -306,11 +353,12 @@ function FilaRecibo({ fila, periodo, editable }: { fila: FilaCarga; periodo: Per
   const [sinLugarFirma, setSinLugarFirma] = useState(false);
   const ocupado = fase !== "libre" || pregunta !== null || sinLugarFirma;
   const ids = { periodoId: periodo.id, empleadoId: fila.empleadoId };
+  const tipo = recibo.tipo;
 
   // The answer to the last registration: done, or the next question.
   async function avanzar(path: string, confirmaciones: Confirmaciones) {
     setFase("verificando");
-    const result = await registrarRecibo({ ...ids, path, ...confirmaciones });
+    const result = await registrarRecibo({ ...ids, tipo, path, ...confirmaciones });
     setFase("libre");
     if (!result.ok || !result.data) {
       setMensaje({ texto: result.ok ? t.errors.registroFallo : result.error, error: true });
@@ -331,15 +379,15 @@ function FilaRecibo({ fila, periodo, editable }: { fila: FilaCarga; periodo: Per
   async function procesar(file: File) {
     setMensaje(null);
     setFase("subiendo");
-    const tipo = file.type || (file.name.toLowerCase().endsWith(".pdf") ? PDF : "");
-    const preparada = await prepararSubidaRecibo({ ...ids, tamano: file.size, tipo });
+    const tipoArchivo = file.type || (file.name.toLowerCase().endsWith(".pdf") ? PDF : "");
+    const preparada = await prepararSubidaRecibo({ ...ids, tipo, tamano: file.size, tipoArchivo });
     if (!preparada.ok || !preparada.data) {
       setFase("libre");
       setMensaje({ texto: preparada.ok ? t.errors.subidaFallo : preparada.error, error: true });
       return;
     }
     const { bucket, path, token } = preparada.data;
-    const subida = await createClient().storage.from(bucket).uploadToSignedUrl(path, token, file, { contentType: tipo });
+    const subida = await createClient().storage.from(bucket).uploadToSignedUrl(path, token, file, { contentType: tipoArchivo });
     if (subida.error) {
       setFase("libre");
       setMensaje({ texto: t.errors.subidaFallo, error: true });
@@ -377,27 +425,28 @@ function FilaRecibo({ fila, periodo, editable }: { fila: FilaCarga; periodo: Per
   }
 
   async function ver() {
-    if (!fila.reciboId) return;
-    const result = await obtenerUrlReciboAdmin({ reciboId: fila.reciboId });
+    if (!recibo.reciboId) return;
+    const result = await obtenerUrlReciboAdmin({ reciboId: recibo.reciboId });
     if (result.ok && result.data) window.location.assign(result.data.url);
     else setMensaje({ texto: result.ok ? t.errors.verFallo : result.error, error: true });
   }
 
+  const etiquetaTipo = t.tipos[tipo];
   return (
-    <li
-      aria-label={fila.nombre}
-      data-testid="fila-recibo"
-      className="flex flex-col gap-3 border-b border-line-soft px-[18px] py-[14px] last:border-b-0 md:flex-row md:items-center md:gap-5"
+    <div
+      className="flex min-w-0 flex-col gap-2"
+      data-testid="slot-recibo"
+      data-tipo={tipo}
+      role={conTipo ? "group" : undefined}
+      aria-label={conTipo ? etiquetaTipo : undefined}
     >
-      <div className="flex min-w-0 items-center justify-between gap-3 md:w-[38%]">
-        <p className="min-w-0 break-words text-[15px]">{fila.nombre}</p>
-        <StatusBadge
-          label={t.estadosFila[fila.estado]}
-          tone={fila.estado === "sin_recibo" ? "secondary" : "active"}
-          className="shrink-0"
-        />
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-2">
+      {conTipo ? (
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-[13px] font-medium text-ink-soft">{etiquetaTipo}</p>
+          <BadgeRecibo recibo={recibo} />
+        </div>
+      ) : null}
+      <div className="flex min-w-0 flex-col gap-2">
         <div
           onDragOver={(event) => {
             if (!editable || ocupado) return;
@@ -421,7 +470,7 @@ function FilaRecibo({ fila, periodo, editable }: { fila: FilaCarga; periodo: Per
                 accept={PDF}
                 className="sr-only"
                 tabIndex={-1}
-                aria-label={formatCopy(t.fila.zona, { nombre: fila.nombre })}
+                aria-label={formatCopy(tipo === "aguinaldo" ? t.fila.zonaAguinaldo : t.fila.zona, { nombre: fila.nombre })}
                 onChange={elegido}
                 disabled={ocupado}
               />
@@ -430,13 +479,13 @@ function FilaRecibo({ fila, periodo, editable }: { fila: FilaCarga; periodo: Per
                   ? t.fila.subiendo
                   : fase === "verificando"
                     ? t.fila.verificando
-                    : fila.estado === "sin_recibo"
+                    : recibo.estado === "sin_recibo"
                       ? t.fila.elegir
                       : t.fila.reemplazar}
               </Button>
             </>
           ) : null}
-          {fila.reciboId ? (
+          {recibo.reciboId ? (
             <Button variant="secondary" onClick={ver} disabled={ocupado}>
               {t.fila.ver}
             </Button>
@@ -456,11 +505,12 @@ function FilaRecibo({ fila, periodo, editable }: { fila: FilaCarga; periodo: Per
           pregunta={pregunta}
           nombre={fila.nombre}
           periodo={etiquetaPeriodo(periodo)}
+          tipo={tipo}
           onRespuesta={(acepta) => void contestar(acepta)}
         />
       ) : null}
       {sinLugarFirma ? <SinLugarFirmaDialog nombre={fila.nombre} onCerrar={() => setSinLugarFirma(false)} /> : null}
-    </li>
+    </div>
   );
 }
 
@@ -483,11 +533,13 @@ function PreguntaDialog({
   pregunta,
   nombre,
   periodo,
+  tipo,
   onRespuesta,
 }: {
   pregunta: Pregunta;
   nombre: string;
   periodo: string;
+  tipo: TipoRecibo;
   onRespuesta: (acepta: boolean) => void;
 }) {
   const d = t.dialogos;
@@ -511,6 +563,8 @@ function PreguntaDialog({
     si = d.aceptar;
     no = d.rechazar;
   }
+  // CR-7: the same questions for the aguinaldo, saying which receipt it is.
+  if (tipo === "aguinaldo") cuerpo.push(d.tipoAguinaldo);
   return (
     <Dialog
       open

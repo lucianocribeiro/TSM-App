@@ -4,17 +4,20 @@ import { listarCuentas } from "@/lib/admin/cuentas";
 import { copyRecibos, type EstadoFilaRecibo } from "@/lib/copy/recibos";
 import { nombreCompleto, normalizarBusqueda } from "@/lib/cuentas/listado";
 import type { Database } from "@/lib/supabase/database.types";
+import { tiposDelMes, type TipoRecibo } from "./tipo-recibo";
 
 // Reads of the Carga de recibos screen (F2-04, RF-05, RF-06), with the
 // Admin's session (RLS). Rows: active Empleado accounts only (decision 1),
-// by surname. Never a raw id on screen: the name, else the email, else the
-// fallback copy (RF-21).
+// by surname, each with one slot per receipt type of the month (CR-7: sueldo,
+// and aguinaldo in June and December). Never a raw id on screen: the name,
+// else the email, else the fallback copy (RF-21).
 
 type Client = SupabaseClient<Database>;
 type PeriodoEstado = Database["public"]["Enums"]["recibo_periodo_estado"];
 
 export type PeriodoVista = { id: string; anio: number; mes: number; estado: PeriodoEstado };
-export type FilaCarga = { empleadoId: string; nombre: string; estado: EstadoFilaRecibo; reciboId: string | null };
+export type ReciboCarga = { tipo: TipoRecibo; estado: EstadoFilaRecibo; reciboId: string | null };
+export type FilaCarga = { empleadoId: string; nombre: string; recibos: ReciboCarga[] };
 
 // Newest first.
 export async function listarPeriodos(client: Client): Promise<PeriodoVista[] | null> {
@@ -46,10 +49,29 @@ export function nombreVisible(p: Persona): string {
   return nombreCompleto(p.nombres, p.apellido) ?? (p.email?.trim() || copyRecibos.usuarioNoDisponible);
 }
 
-export async function filasDelPeriodo(client: Client, periodoId: string): Promise<FilaCarga[] | null> {
+type ReciboLeido = { id: string; empleado_id: string; estado: Database["public"]["Enums"]["recibo_estado"]; tipo: TipoRecibo };
+
+// Pure: the rows for people already ordered, one slot per type of the month.
+export function armarFilasCarga(personas: readonly Persona[], recibos: readonly ReciboLeido[], mes: number): FilaCarga[] {
+  const reciboDe = new Map(recibos.map((recibo) => [`${recibo.empleado_id}:${recibo.tipo}`, recibo]));
+  return personas.map((persona) => ({
+    empleadoId: persona.id,
+    nombre: nombreVisible(persona),
+    recibos: tiposDelMes(mes).map((tipo) => {
+      const recibo = reciboDe.get(`${persona.id}:${tipo}`);
+      return {
+        tipo,
+        estado: !recibo ? "sin_recibo" : recibo.estado === "firmado" ? "firmado" : "cargado",
+        reciboId: recibo?.id ?? null,
+      };
+    }),
+  }));
+}
+
+export async function filasDelPeriodo(client: Client, periodo: { id: string; mes: number }): Promise<FilaCarga[] | null> {
   const [perfiles, recibos] = await Promise.all([
     client.from("profiles").select("id").eq("role", "empleado").eq("estado_cuenta", "activa"),
-    client.from("recibos").select("id, empleado_id, estado").eq("periodo_id", periodoId),
+    client.from("recibos").select("id, empleado_id, estado, tipo").eq("periodo_id", periodo.id),
   ]);
   if (perfiles.error || recibos.error) return null;
   const ids = (perfiles.data ?? []).map((perfil) => perfil.id);
@@ -73,14 +95,5 @@ export async function filasDelPeriodo(client: Client, periodoId: string): Promis
     apellido: porPerfil.get(id)?.apellido ?? null,
     email: emails.get(id) || null,
   }));
-  const reciboDe = new Map((recibos.data ?? []).map((recibo) => [recibo.empleado_id, recibo]));
-  return ordenarPersonas(personas).map((persona) => {
-    const recibo = reciboDe.get(persona.id);
-    return {
-      empleadoId: persona.id,
-      nombre: nombreVisible(persona),
-      estado: !recibo ? "sin_recibo" : recibo.estado === "firmado" ? "firmado" : "cargado",
-      reciboId: recibo?.id ?? null,
-    };
-  });
+  return armarFilasCarga(ordenarPersonas(personas), recibos.data ?? [], periodo.mes);
 }

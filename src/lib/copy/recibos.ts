@@ -7,6 +7,7 @@
 import type { Database } from "@/lib/supabase/database.types";
 
 type PeriodoEstado = Database["public"]["Enums"]["recibo_periodo_estado"];
+type TipoReciboCopy = Database["public"]["Enums"]["recibo_tipo"];
 
 export type MotivoNoVerificableCopy = "sin_texto" | "ilegible" | "demasiado_grande" | "tiempo_agotado";
 export type EstadoFilaRecibo = "sin_recibo" | "cargado" | "firmado";
@@ -47,9 +48,13 @@ export type CopyRecibos = {
   conteo: string;
   tabla: { label: string; empleado: string; estado: string; archivo: string; sinEmpleados: string };
   estadosFila: Record<EstadoFilaRecibo, string>;
+  // CR-7: the receipt types, as slot labels (June and December).
+  tipos: Record<TipoReciboCopy, string>;
   fila: {
     // The drop zone's accessible name.
     zona: string;
+    // The same, for the aguinaldo slot. {nombre}.
+    zonaAguinaldo: string;
     soltar: string;
     elegir: string;
     reemplazar: string;
@@ -71,6 +76,8 @@ export type CopyRecibos = {
     // CR-6: shown after a registration whose file has no "Firma Empleado"
     // spot (or whose text could not be read). {nombre}.
     sinLugarFirma: { title: string; body: string; entendido: string };
+    // Added to the DNI and replacement questions of an aguinaldo upload.
+    tipoAguinaldo: string;
   };
   // The two views of /recibos (F2-06, decision 5).
   vistas: { label: string; carga: string; estado: string };
@@ -90,6 +97,7 @@ export type CopyRecibos = {
     descarteFallo: string;
     dniCambio: string;
     conflicto: string;
+    aguinaldoMesInvalido: string;
     periodoExistente: string;
     periodoInvalido: string;
     periodoInexistente: string;
@@ -105,6 +113,10 @@ export type EstadoFirmasCopy = {
   intro: string;
   // {firmados}, {pendientes}, {sinRecibo}.
   conteo: string;
+  // June and December (CR-7): the aguinaldo counts, same placeholders.
+  conteoAguinaldo: string;
+  // The type labels of the June and December rows.
+  tipos: Record<TipoReciboCopy, string>;
   filtros: { label: string; opciones: Record<FiltroEstadoFirma, string> };
   banners: { borrador: string };
   tabla: {
@@ -123,9 +135,11 @@ export type EstadoFirmasCopy = {
   detalle: string;
   // {nombre}: the accessible name of a row's Detalle button.
   detalleDe: string;
+  detalleDeAguinaldo: string;
   dialogo: {
     // {nombre}, {periodo}.
     title: string;
+    titleAguinaldo: string;
     cargando: string;
     cerrar: string;
     ver: string;
@@ -240,8 +254,10 @@ export const copyRecibos: CopyRecibos = {
     sinEmpleados: "No hay empleados con la cuenta activa para cargarles recibos.",
   },
   estadosFila: { sin_recibo: "Sin recibo", cargado: "Cargado", firmado: "Firmado" },
+  tipos: { sueldo: "Recibo de sueldo", aguinaldo: "Recibo de aguinaldo (SAC)" },
   fila: {
     zona: "Recibo de {nombre}: soltá el PDF acá o elegí el archivo",
+    zonaAguinaldo: "Recibo de aguinaldo (SAC) de {nombre}: soltá el PDF acá o elegí el archivo",
     soltar: "Soltá el PDF acá",
     elegir: "Elegir archivo",
     reemplazar: "Reemplazar",
@@ -283,12 +299,15 @@ export const copyRecibos: CopyRecibos = {
       body: "No encontramos el lugar de firma («Firma Empleado») en el recibo de {nombre}. Si se firma así, la firma va a quedar abajo a la derecha de la última página. Podés reemplazar el archivo si hace falta.",
       entendido: "Entendido",
     },
+    tipoAguinaldo: "Es el recibo de aguinaldo (SAC).",
   },
   vistas: { label: "Vistas de recibos", carga: "Carga", estado: "Estado de firmas" },
   estado: {
     title: "Estado de firmas",
     intro: "Elegí un período para ver quién firmó su recibo, quién lo tiene pendiente y a quién le falta cargarlo.",
     conteo: "Firmados: {firmados} · Pendientes: {pendientes} · Sin recibo: {sinRecibo}",
+    conteoAguinaldo: "Aguinaldo (SAC) · Firmados: {firmados} · Pendientes: {pendientes} · Sin recibo: {sinRecibo}",
+    tipos: { sueldo: "Recibo de sueldo", aguinaldo: "Recibo de aguinaldo (SAC)" },
     filtros: {
       label: "Filtrar por estado",
       opciones: { todos: "Todos", firmado: "Firmados", pendiente: "Pendientes", sin_recibo: "Sin recibo" },
@@ -308,8 +327,10 @@ export const copyRecibos: CopyRecibos = {
     inactiva: "Inactiva",
     detalle: "Detalle",
     detalleDe: "Detalle del recibo de {nombre}",
+    detalleDeAguinaldo: "Detalle del recibo de aguinaldo (SAC) de {nombre}",
     dialogo: {
-      title: "Recibo de {nombre} · {periodo}",
+      title: "Recibo de sueldo de {nombre} · {periodo}",
+      titleAguinaldo: "Recibo de aguinaldo (SAC) de {nombre} · {periodo}",
       cargando: "Cargando el detalle…",
       cerrar: "Cerrar",
       ver: "Ver",
@@ -376,6 +397,7 @@ export const copyRecibos: CopyRecibos = {
     descarteFallo: "No pudimos borrar el archivo subido ahora: se va a borrar solo más tarde.",
     dniCambio: "El control del DNI dio otro resultado. Cargá el archivo de nuevo.",
     conflicto: "Se cargó otro recibo para esta persona al mismo tiempo. Actualizá la página y revisalo.",
+    aguinaldoMesInvalido: "El recibo de aguinaldo (SAC) solo se carga en los períodos de junio y diciembre.",
     periodoExistente: "Ya existe un período para ese mes.",
     periodoInvalido: "Elegí un mes y un año válidos.",
     periodoInexistente: "No encontramos el período. Actualizá la página.",

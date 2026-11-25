@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
+import { ordenTipo, type TipoRecibo } from "./tipo-recibo";
 
 // Reads of the Mis Recibos screen and the menu counter (F2-05, RF-13,
 // RF-23), with the employee's session: RLS returns only their own receipts
@@ -10,23 +11,27 @@ type Client = SupabaseClient<Database>;
 
 export type ReciboEmpleado = {
   id: string;
+  // CR-7: sueldo, or the aguinaldo of June and December.
+  tipo: TipoRecibo;
   anio: number;
   mes: number;
   estado: Database["public"]["Enums"]["recibo_estado"];
   firmadoAt: string | null;
 };
 
-// Newest period first.
+// Newest period first; within a period, sueldo before aguinaldo.
 export function ordenarRecibos(recibos: readonly ReciboEmpleado[]): ReciboEmpleado[] {
-  return [...recibos].sort((a, b) => b.anio - a.anio || b.mes - a.mes);
+  return [...recibos].sort((a, b) => b.anio - a.anio || b.mes - a.mes || ordenTipo(a.tipo) - ordenTipo(b.tipo));
 }
 
 export async function listarMisRecibos(client: Client): Promise<ReciboEmpleado[] | null> {
-  const { data, error } = await client.from("recibos").select("id, estado, firmado_at, recibo_periodos(anio, mes)");
+  const { data, error } = await client.from("recibos").select("id, tipo, estado, firmado_at, recibo_periodos(anio, mes)");
   if (error) return null;
   const filas = (data ?? []).flatMap((fila) => {
     const periodo = fila.recibo_periodos as { anio: number; mes: number } | null;
-    return periodo ? [{ id: fila.id, anio: periodo.anio, mes: periodo.mes, estado: fila.estado, firmadoAt: fila.firmado_at }] : [];
+    return periodo
+      ? [{ id: fila.id, tipo: fila.tipo, anio: periodo.anio, mes: periodo.mes, estado: fila.estado, firmadoAt: fila.firmado_at }]
+      : [];
   });
   return ordenarRecibos(filas);
 }
