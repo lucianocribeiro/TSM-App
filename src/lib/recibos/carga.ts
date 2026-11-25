@@ -9,6 +9,7 @@ import { barrerHuerfanos, crearUrlSubidaReciboPrivilegiada, descargarRecibo, eli
 import { buildReciboPath, parseReciboPath } from "./paths";
 import { ubicarLugaresFirma, verificarDniEnPdf, type ResultadoDni } from "./pdf-texto";
 import { crearUrlFirmadaRecibo } from "./signed-url";
+import { admiteAguinaldo, type TipoRecibo } from "./tipo-recibo";
 import { RECIBOS_BUCKET } from "./tipos";
 import { validarReciboArchivo, validarReciboDeclarado, type MotivoArchivoInvalido } from "./validation";
 
@@ -48,6 +49,8 @@ export function mensajeDeFuncion(error: ErrorFuncion, porDefecto: string): strin
       return e.empleadoNoElegible;
     case "conflicto_concurrente":
       return e.conflicto;
+    case "aguinaldo_mes_invalido":
+      return e.aguinaldoMesInvalido;
     default:
       return porDefecto;
   }
@@ -84,13 +87,13 @@ export function motivoDeDni(resultado: ResultadoDni): { motivo: MotivoDni; detal
 // ---------------------------------------------------------------------------
 // Reads (Admin session)
 // ---------------------------------------------------------------------------
-type EstadoPeriodo = "abierto" | "cerrado" | "inexistente";
+type EstadoPeriodo = { estado: "abierto" | "cerrado"; mes: number } | { estado: "inexistente" };
 
 async function estadoPeriodo(client: Client, periodoId: string): Promise<EstadoPeriodo | null> {
-  const { data, error } = await client.from("recibo_periodos").select("estado").eq("id", periodoId).maybeSingle();
+  const { data, error } = await client.from("recibo_periodos").select("estado, mes").eq("id", periodoId).maybeSingle();
   if (error) return null;
-  if (!data) return "inexistente";
-  return data.estado === "cerrado" ? "cerrado" : "abierto";
+  if (!data) return { estado: "inexistente" };
+  return { estado: data.estado === "cerrado" ? "cerrado" : "abierto", mes: data.mes };
 }
 
 // Decision 1: only active Empleado accounts receive receipts.
@@ -119,13 +122,19 @@ function rutaDe(path: string, empleadoId: string, periodoId: string): string | n
   return path;
 }
 
-// Checks before an upload or a registration: the period accepts uploads and
-// the employee can receive a receipt. Null when both hold.
-async function destinoInvalido(client: Client, periodoId: string, empleadoId: string, porDefecto: string): Promise<string | null> {
-  const [periodo, elegible] = await Promise.all([estadoPeriodo(client, periodoId), empleadoElegible(client, empleadoId)]);
+// Checks before an upload: the period accepts uploads of that type (an
+// aguinaldo only in June and December, CR-7; the database refuses it too)
+// and the employee can receive a receipt. Null when all hold.
+async function destinoInvalido(
+  client: Client,
+  input: { periodoId: string; empleadoId: string; tipo: TipoRecibo },
+  porDefecto: string,
+): Promise<string | null> {
+  const [periodo, elegible] = await Promise.all([estadoPeriodo(client, input.periodoId), empleadoElegible(client, input.empleadoId)]);
   if (periodo === null || elegible === null) return porDefecto;
-  if (periodo === "inexistente") return e.periodoInexistente;
-  if (periodo === "cerrado") return e.periodoCerrado;
+  if (periodo.estado === "inexistente") return e.periodoInexistente;
+  if (periodo.estado === "cerrado") return e.periodoCerrado;
+  if (input.tipo === "aguinaldo" && !admiteAguinaldo(periodo.mes)) return e.aguinaldoMesInvalido;
   if (!elegible) return e.empleadoNoElegible;
   return null;
 }
@@ -145,7 +154,8 @@ async function fallarYLimpiar(path: string, mensaje: string, paso: string): Prom
 // ---------------------------------------------------------------------------
 // Steps
 // ---------------------------------------------------------------------------
-export type InputSubida = { periodoId: string; empleadoId: string; tamano: number; tipo: string };
+// tipoArchivo: the declared MIME type; tipo: the receipt type (CR-7).
+export type InputSubida = { periodoId: string; empleadoId: string; tipo: TipoRecibo; tamano: number; tipoArchivo: string };
 
 export type SubidaPreparada = { bucket: string; path: string; token: string };
 
@@ -153,9 +163,9 @@ export type SubidaPreparada = { bucket: string; path: string; token: string };
 // its token). The declared type and size are checked first; the sweep runs
 // before a new path (Fase 1 pattern).
 export async function prepararSubida(client: Client, input: InputSubida): Promise<ActionResult<SubidaPreparada>> {
-  const declarado = validarReciboDeclarado({ mimeType: input.tipo, sizeBytes: input.tamano });
+  const declarado = validarReciboDeclarado({ mimeType: input.tipoArchivo, sizeBytes: input.tamano });
   if (!declarado.ok) return fallo(mensajeDeArchivo(declarado.motivo));
-  const invalido = await destinoInvalido(client, input.periodoId, input.empleadoId, e.subidaFallo);
+  const invalido = await destinoInvalido(client, input, e.subidaFallo);
   if (invalido) return fallo(invalido);
 
   const barrido = await barrerHuerfanos();
@@ -168,7 +178,7 @@ export async function prepararSubida(client: Client, input: InputSubida): Promis
   return { ok: true, data: { bucket: RECIBOS_BUCKET, path, token: url.token } };
 }
 
-export type InputRegistro = { periodoId: string; empleadoId: string; path: string } & Confirmaciones;
+export type InputRegistro = { periodoId: string; empleadoId: string; tipo: TipoRecibo; path: string } & Confirmaciones;
 
 // 2. The uploaded object becomes the employee's receipt, or the Admin is
 // asked to confirm the DNI result and then the replacement (carga-flujo.ts).
@@ -205,6 +215,7 @@ export async function registrar(client: Client, input: InputRegistro): Promise<A
     .select("estado")
     .eq("periodo_id", input.periodoId)
     .eq("empleado_id", input.empleadoId)
+    .eq("tipo", input.tipo)
     .maybeSingle();
   if (actual.error) return fallarYLimpiar(path, e.registroFallo, "receipt read");
   if (actual.data && input.confirmarReemplazo !== true) {
@@ -214,6 +225,7 @@ export async function registrar(client: Client, input: InputRegistro): Promise<A
   const { data, error } = await client.rpc("recibo_registrar", {
     p_periodo_id: input.periodoId,
     p_empleado_id: input.empleadoId,
+    p_tipo: input.tipo,
     p_archivo_path: path,
     p_archivo_bytes: archivo.bytes.byteLength,
     p_reemplazar: input.confirmarReemplazo === true,

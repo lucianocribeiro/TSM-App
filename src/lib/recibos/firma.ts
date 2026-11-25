@@ -20,6 +20,7 @@ import { EstampaError, estamparFirma } from "./pdf-firma";
 import { ubicarLugaresFirma } from "./pdf-texto";
 import { crearUrlFirmadaFirma, crearUrlFirmadaRecibo } from "./signed-url";
 import { FIRMAS_BUCKET } from "./tipos";
+import type { TipoRecibo } from "./tipo-recibo";
 import { validarFirmaDeclarada, validarFirmaImagen, type MotivoArchivoInvalido } from "./validation";
 
 // Mis Recibos, server side (F2-05, RF-13 to RF-18). Called by the
@@ -72,9 +73,10 @@ export function medidasAceptables(medidas: { ancho: number; alto: number } | nul
   );
 }
 
-// Recibo-MM-AAAA.pdf
-export function nombreDescarga(periodo: { anio: number; mes: number }): string {
-  return `Recibo-${String(periodo.mes).padStart(2, "0")}-${periodo.anio}.pdf`;
+// Recibo-MM-AAAA.pdf, and Recibo-Aguinaldo-MM-AAAA.pdf (CR-7).
+export function nombreDescarga(recibo: { anio: number; mes: number; tipo: TipoRecibo }): string {
+  const tipo = recibo.tipo === "aguinaldo" ? "Aguinaldo-" : "";
+  return `Recibo-${tipo}${String(recibo.mes).padStart(2, "0")}-${recibo.anio}.pdf`;
 }
 
 function mensajeFirma(motivo: MotivoArchivoInvalido): string {
@@ -188,6 +190,7 @@ export async function descartarFirma(client: Client, yo: string, input: { path: 
 type ReciboLeido = {
   id: string;
   periodo_id: string;
+  tipo: TipoRecibo;
   archivo_path: string;
   estado: Database["public"]["Enums"]["recibo_estado"];
   recibo_periodos: { anio: number; mes: number } | null;
@@ -196,7 +199,7 @@ type ReciboLeido = {
 async function reciboPropio(client: Client, reciboId: string): Promise<ReciboLeido | null | "fallo"> {
   const { data, error } = await client
     .from("recibos")
-    .select("id, periodo_id, archivo_path, estado, recibo_periodos(anio, mes)")
+    .select("id, periodo_id, tipo, archivo_path, estado, recibo_periodos(anio, mes)")
     .eq("id", reciboId)
     .maybeSingle();
   if (error) return "fallo";
@@ -213,7 +216,7 @@ export async function urlRecibo(
   if (input.modo === "descargar" && recibo.estado !== "firmado") return fallo(e.descargaNoDisponible);
   const url = await crearUrlFirmadaRecibo(
     recibo.archivo_path,
-    input.modo === "descargar" ? { download: nombreDescarga(recibo.recibo_periodos) } : {},
+    input.modo === "descargar" ? { download: nombreDescarga({ ...recibo.recibo_periodos, tipo: recibo.tipo }) } : {},
   );
   return url.ok ? { ok: true, data: { url: url.url } } : fallo(e.verFallo);
 }

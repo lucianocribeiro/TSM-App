@@ -71,7 +71,7 @@ const base = (extra: Record<string, Respuesta> = {}) => ({
   legajos: { data: { dni: "12345678" }, error: null },
   ...extra,
 });
-const input = { periodoId: PERIODO, empleadoId: EMPLEADO, path: PATH };
+const input = { periodoId: PERIODO, empleadoId: EMPLEADO, tipo: "sueldo" as const, path: PATH };
 
 beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockReset();
@@ -110,30 +110,54 @@ describe("error mapping", () => {
 });
 
 describe("prepararSubida", () => {
-  const destino = { recibo_periodos: { data: { estado: "publicado" }, error: null }, profiles: { data: { role: "empleado", estado_cuenta: "activa" }, error: null } };
+  const destino = {
+    recibo_periodos: { data: { estado: "publicado", mes: 3 }, error: null },
+    profiles: { data: { role: "empleado", estado_cuenta: "activa" }, error: null },
+  };
 
   it("refuses a declared type or size before any read", async () => {
     const { client } = cliente(destino);
-    expect(await prepararSubida(client, { ...input, tamano: 10, tipo: "image/png" })).toEqual({ ok: false, error: e.tipo });
-    expect(await prepararSubida(client, { ...input, tamano: 10 * 1024 * 1024 + 1, tipo: "application/pdf" })).toEqual({ ok: false, error: e.muyGrande });
+    expect(await prepararSubida(client, { ...input, tamano: 10, tipoArchivo: "image/png" })).toEqual({ ok: false, error: e.tipo });
+    expect(await prepararSubida(client, { ...input, tamano: 10 * 1024 * 1024 + 1, tipoArchivo: "application/pdf" })).toEqual({ ok: false, error: e.muyGrande });
     expect(mocks.urlSubida).not.toHaveBeenCalled();
     expect(mocks.barrer).not.toHaveBeenCalled();
   });
 
   it("refuses a closed period and a non-eligible account", async () => {
-    const cerrado = cliente({ ...destino, recibo_periodos: { data: { estado: "cerrado" }, error: null } });
-    expect(await prepararSubida(cerrado.client, { ...input, tamano: 10, tipo: "application/pdf" })).toEqual({ ok: false, error: e.periodoCerrado });
+    const cerrado = cliente({ ...destino, recibo_periodos: { data: { estado: "cerrado", mes: 3 }, error: null } });
+    expect(await prepararSubida(cerrado.client, { ...input, tamano: 10, tipoArchivo: "application/pdf" })).toEqual({ ok: false, error: e.periodoCerrado });
     const admin = cliente({ ...destino, profiles: { data: { role: "admin", estado_cuenta: "activa" }, error: null } });
-    expect(await prepararSubida(admin.client, { ...input, tamano: 10, tipo: "application/pdf" })).toEqual({ ok: false, error: e.empleadoNoElegible });
+    expect(await prepararSubida(admin.client, { ...input, tamano: 10, tipoArchivo: "application/pdf" })).toEqual({ ok: false, error: e.empleadoNoElegible });
     const inactivo = cliente({ ...destino, profiles: { data: { role: "empleado", estado_cuenta: "inactiva" }, error: null } });
-    expect(await prepararSubida(inactivo.client, { ...input, tamano: 10, tipo: "application/pdf" })).toEqual({ ok: false, error: e.empleadoNoElegible });
+    expect(await prepararSubida(inactivo.client, { ...input, tamano: 10, tipoArchivo: "application/pdf" })).toEqual({ ok: false, error: e.empleadoNoElegible });
+  });
+
+  it("refuses an aguinaldo outside June and December before the sweep or any upload URL (CR-7)", async () => {
+    for (const mes of [1, 3, 5, 7, 11]) {
+      const { client } = cliente({ ...destino, recibo_periodos: { data: { estado: "publicado", mes }, error: null } });
+      expect(await prepararSubida(client, { ...input, tipo: "aguinaldo", tamano: 10, tipoArchivo: "application/pdf" }), String(mes)).toEqual({
+        ok: false,
+        error: e.aguinaldoMesInvalido,
+      });
+    }
+    expect(mocks.barrer).not.toHaveBeenCalled();
+    expect(mocks.urlSubida).not.toHaveBeenCalled();
+    mocks.urlSubida.mockResolvedValue({ ok: true, token: "tok", path: "x", url: "u" });
+    for (const mes of [6, 12]) {
+      const { client } = cliente({ ...destino, recibo_periodos: { data: { estado: "publicado", mes }, error: null } });
+      const result = await prepararSubida(client, { ...input, tipo: "aguinaldo", tamano: 10, tipoArchivo: "application/pdf" });
+      expect(result.ok, String(mes)).toBe(true);
+    }
+    // A sueldo receipt in any month, as before.
+    const marzo = cliente(destino);
+    expect((await prepararSubida(marzo.client, { ...input, tamano: 10, tipoArchivo: "application/pdf" })).ok).toBe(true);
   });
 
   it("sweeps, logs an incomplete sweep without paths, and returns a fresh owner-first path", async () => {
     mocks.barrer.mockResolvedValue({ ok: false, eliminados: 1, fallidos: [PATH] });
     mocks.urlSubida.mockResolvedValue({ ok: true, token: "tok", path: "x", url: "u" });
     const { client } = cliente(destino);
-    const result = await prepararSubida(client, { ...input, tamano: 10, tipo: "application/pdf" });
+    const result = await prepararSubida(client, { ...input, tamano: 10, tipoArchivo: "application/pdf" });
     expect(result.ok && result.data?.path).toMatch(new RegExp(`^${EMPLEADO}/${PERIODO}/[0-9a-f-]{36}\\.pdf$`));
     expect(result.ok && result.data?.token).toBe("tok");
     expect(String(vi.mocked(console.error).mock.calls[0])).not.toContain(EMPLEADO);
@@ -155,7 +179,7 @@ describe("registrar", () => {
     expect(await registrar(client, input)).toEqual({ ok: true, data: REGISTRADO });
     expect(llamadas.rpc[0]).toEqual([
       "recibo_registrar",
-      { p_periodo_id: PERIODO, p_empleado_id: EMPLEADO, p_archivo_path: PATH, p_archivo_bytes: PDF.byteLength, p_reemplazar: false },
+      { p_periodo_id: PERIODO, p_empleado_id: EMPLEADO, p_tipo: "sueldo", p_archivo_path: PATH, p_archivo_bytes: PDF.byteLength, p_reemplazar: false },
     ]);
   });
 
@@ -172,13 +196,23 @@ describe("registrar", () => {
       expect(llamadas.rpc).toEqual([
         [
           "recibo_registrar",
-          { p_periodo_id: PERIODO, p_empleado_id: EMPLEADO, p_archivo_path: PATH, p_archivo_bytes: PDF.byteLength, p_reemplazar: false },
+          { p_periodo_id: PERIODO, p_empleado_id: EMPLEADO, p_tipo: "sueldo", p_archivo_path: PATH, p_archivo_bytes: PDF.byteLength, p_reemplazar: false },
         ],
       ]);
       // Only after the DNI check and the registration.
       expect(mocks.lugares.mock.invocationCallOrder[0]).toBeGreaterThan(mocks.dni.mock.invocationCallOrder.at(-1)!);
     }
     expect(mocks.eliminar).not.toHaveBeenCalled();
+  });
+
+  it("registers an aguinaldo with its type, and maps the database month refusal (CR-7)", async () => {
+    const { client, llamadas } = cliente(base());
+    expect(await registrar(client, { ...input, tipo: "aguinaldo" })).toEqual({ ok: true, data: REGISTRADO });
+    expect(llamadas.rpc[0]).toEqual(["recibo_registrar", expect.objectContaining({ p_tipo: "aguinaldo" })]);
+    const fuera = cliente(base(), { data: null, error: { hint: "aguinaldo_mes_invalido" } });
+    expect(await registrar(fuera.client, { ...input, tipo: "aguinaldo" })).toEqual({ ok: false, error: e.aguinaldoMesInvalido });
+    expect(mocks.eliminar).toHaveBeenCalledTimes(1);
+    expect(mensajeDeFuncion({ hint: "aguinaldo_mes_invalido" }, "x")).toBe(e.aguinaldoMesInvalido);
   });
 
   it("does not check the signature spot while a question is pending or after a refusal", async () => {

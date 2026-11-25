@@ -5,7 +5,7 @@ import { formatCopy } from "../src/lib/copy/format";
 import { copyRecibos } from "../src/lib/copy/recibos";
 import { adminNuevo, registro } from "./datos";
 import { loginAs } from "./helpers";
-import { archivoReemplazado, firmadoConServicio, periodoPublicado, reciboEnPeriodo } from "./recibos-datos";
+import { archivoReemplazado, firmadoConServicio, mesAleatorio, periodoPublicado, reciboEnPeriodo } from "./recibos-datos";
 import { screenshotBoth } from "./screens";
 import { createE2EUser, fillLegajo, localServiceClient } from "./service";
 
@@ -144,7 +144,7 @@ test("a draft period shows the banner", async ({ page }) => {
   for (let intento = 0; intento < 50 && !periodoId; intento++) {
     const { data } = await service
       .from("recibo_periodos")
-      .insert({ anio: 2030 + Math.floor(Math.random() * 70), mes: 1 + Math.floor(Math.random() * 12), created_by: admin.id })
+      .insert({ anio: 2030 + Math.floor(Math.random() * 70), mes: mesAleatorio(), created_by: admin.id })
       .select("id")
       .single();
     periodoId = data?.id ?? "";

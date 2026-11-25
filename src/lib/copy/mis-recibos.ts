@@ -8,10 +8,11 @@ export type CopyMisRecibos = {
   title: string;
   intro: string;
   vacio: { title: string; body: string };
-  lista: { label: string; periodo: string; firmadoEl: string };
+  // {periodo}: the sueldo receipt and (CR-7) the aguinaldo one.
+  lista: { label: string; periodo: string; periodoAguinaldo: string; firmadoEl: string };
   estados: { pendiente: string; firmado: string };
   acciones: { ver: string; firmar: string; descargar: string; firmando: string; abriendo: string };
-  firmar: { title: string; declaracion: string; tuFirma: string; confirmar: string; exito: string };
+  firmar: { title: string; titleAguinaldo: string; declaracion: string; tuFirma: string; confirmar: string; exito: string; exitoAguinaldo: string };
   miFirma: {
     title: string;
     intro: string;
@@ -64,17 +65,20 @@ export const copyMisRecibos: CopyMisRecibos = {
   },
   lista: {
     label: "Tus recibos",
-    periodo: "Recibo {periodo}",
+    periodo: "Recibo de sueldo {periodo}",
+    periodoAguinaldo: "Recibo de aguinaldo (SAC) {periodo}",
     firmadoEl: "Firmado el {fecha} a las {hora}",
   },
   estados: { pendiente: "Pendiente de firma", firmado: "Firmado" },
   acciones: { ver: "Ver", firmar: "Firmar", descargar: "Descargar", firmando: "Firmando…", abriendo: "Abriendo…" },
   firmar: {
-    title: "Firmar el recibo {periodo}",
+    title: "Firmar el recibo de sueldo {periodo}",
+    titleAguinaldo: "Firmar el recibo de aguinaldo (SAC) {periodo}",
     declaracion: "Al firmar, confirmás que recibiste este recibo de sueldo.",
     tuFirma: "Tu firma",
     confirmar: "Firmar",
-    exito: "Firmaste el recibo {periodo}. Ya podés descargarlo.",
+    exito: "Firmaste el recibo de sueldo {periodo}. Ya podés descargarlo.",
+    exitoAguinaldo: "Firmaste el recibo de aguinaldo (SAC) {periodo}. Ya podés descargarlo.",
   },
   miFirma: {
     title: "Mi firma",

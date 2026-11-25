@@ -322,8 +322,8 @@ describe("the wrong role is refused before any I/O", () => {
       publicarPeriodoRecibos: () => recibos.publicarPeriodoRecibos({ periodoId: p }),
       cerrarPeriodoRecibos: () => recibos.cerrarPeriodoRecibos({ periodoId: p }),
       reabrirPeriodoRecibos: () => recibos.reabrirPeriodoRecibos({ periodoId: p }),
-      prepararSubidaRecibo: () => recibos.prepararSubidaRecibo({ periodoId: p, empleadoId: ana.id, tamano: 1024, tipo: "application/pdf" }),
-      registrarRecibo: () => recibos.registrarRecibo({ periodoId: p, empleadoId: ana.id, path: r.path, confirmarReemplazo: true }),
+      prepararSubidaRecibo: () => recibos.prepararSubidaRecibo({ periodoId: p, empleadoId: ana.id, tipo: "sueldo", tamano: 1024, tipoArchivo: "application/pdf" }),
+      registrarRecibo: () => recibos.registrarRecibo({ periodoId: p, empleadoId: ana.id, tipo: "sueldo", path: r.path, confirmarReemplazo: true }),
       descartarSubidaRecibo: () => recibos.descartarSubidaRecibo({ periodoId: p, empleadoId: ana.id, path: r.path }),
       obtenerUrlReciboAdmin: () => recibos.obtenerUrlReciboAdmin({ reciboId: r.id }),
       obtenerUrlArchivoReciboAdmin: () => estadoFirmas.obtenerUrlArchivoReciboAdmin({ origen: "actual", id: r.id, modo: "descargar" }),
@@ -461,7 +461,7 @@ describe("links and responses", () => {
     // Admin: prepare, upload with the token, register (DNI found).
     const periodo = await nuevoPeriodo(service, admin.id, "publicado");
     const preparada = await comoTrazado(admin, () =>
-      recibos.prepararSubidaRecibo({ periodoId: periodo.id, empleadoId: beto.id, tamano: 900, tipo: "application/pdf" }),
+      recibos.prepararSubidaRecibo({ periodoId: periodo.id, empleadoId: beto.id, tipo: "sueldo", tamano: 900, tipoArchivo: "application/pdf" }),
     );
     const subida = preparada.resultado as { ok: boolean; data?: { bucket: string; path: string; token: string } };
     expect(subida.ok).toBe(true);
@@ -471,7 +471,7 @@ describe("links and responses", () => {
         contentType: "application/pdf",
       });
     expect(errorSubida).toBeNull();
-    const registro = await comoTrazado(admin, () => recibos.registrarRecibo({ periodoId: periodo.id, empleadoId: beto.id, path: subida.data!.path }));
+    const registro = await comoTrazado(admin, () => recibos.registrarRecibo({ periodoId: periodo.id, empleadoId: beto.id, tipo: "sueldo", path: subida.data!.path }));
     expect(registro.resultado).toEqual({ ok: true, data: { estado: "registrado", reciboId: expect.any(String), lugarFirma: "no_encontrado" } });
     const reciboId = (registro.resultado as { data: { reciboId: string } }).data.reciboId;
 

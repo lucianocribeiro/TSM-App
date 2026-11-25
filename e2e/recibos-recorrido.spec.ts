@@ -9,7 +9,7 @@ import { pdfConTexto } from "../tests/pdf-minimo";
 import { adminNuevo, registro } from "./datos";
 import { loginAs } from "./helpers";
 import { leerPdfCrudo } from "./pdf-crudo";
-import { contarSinFirmar, FIRMAS_BUCKET } from "./recibos-datos";
+import { contarSinFirmar, FIRMAS_BUCKET, mesAleatorio } from "./recibos-datos";
 import { createE2EUser, fillLegajo, localServiceClient } from "./service";
 
 // F2-08: the receipts journey as one continuous story, through the real
@@ -68,7 +68,7 @@ async function mesLibre(): Promise<{ anio: number; mes: number }> {
   const service = localServiceClient();
   for (let intento = 0; intento < 50; intento++) {
     const anio = randomInt(2030, 2100);
-    const mes = randomInt(1, 13);
+    const mes = mesAleatorio();
     const { data } = await service.from("recibo_periodos").select("id").eq("anio", anio).eq("mes", mes).maybeSingle();
     if (!data) return { anio, mes };
   }

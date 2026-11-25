@@ -21,6 +21,7 @@ const {
   armarDetalle,
   armarFilas,
   contarEstados,
+  contarTipo,
   estadoFirmaDe,
   fechaHoraCorta,
   mapaDeNombres,
@@ -72,6 +73,13 @@ describe("states and counts", () => {
 describe("download name", () => {
   it("is Recibo-{Apellido}-{MM}-{AAAA}.pdf, ASCII only", () => {
     expect(nombreArchivoRecibo({ apellido: "Gómez", mes: 3, anio: 2026 })).toBe("Recibo-Gomez-03-2026.pdf");
+    // CR-7: the aguinaldo, current and replaced.
+    expect(nombreArchivoRecibo({ apellido: "Gómez", mes: 6, anio: 2026, tipo: "aguinaldo" })).toBe("Recibo-Gomez-Aguinaldo-06-2026.pdf");
+    expect(nombreArchivoRecibo({ apellido: "Gómez", mes: 12, anio: 2026, tipo: "aguinaldo", reemplazo: 2 })).toBe(
+      "Recibo-Gomez-Aguinaldo-12-2026-reemplazado-2.pdf",
+    );
+    expect(nombreArchivoRecibo({ apellido: "Gómez", mes: 6, anio: 2026, tipo: "sueldo" })).toBe("Recibo-Gomez-06-2026.pdf");
+    expect(nombreArchivoRecibo({ apellido: null, mes: 6, anio: 2026, tipo: "aguinaldo" })).toBe("Recibo-Aguinaldo-06-2026.pdf");
     expect(nombreArchivoRecibo({ apellido: "Muñoz D'Alessandro", mes: 11, anio: 2026 })).toBe("Recibo-Munoz-D-Alessandro-11-2026.pdf");
     expect(nombreArchivoRecibo({ apellido: '  "Pérez/../x"  ', mes: 1, anio: 2027 })).toBe("Recibo-Perez-x-01-2027.pdf");
     for (const nombre of [nombreArchivoRecibo({ apellido: "Ñandú 漢字 €", mes: 12, anio: 2026 })]) {
@@ -100,9 +108,16 @@ describe("display names (RF-21)", () => {
 });
 
 describe("armarFilas (decision 6)", () => {
-  const recibo = (id: string, empleado: string, estadoRecibo: "pendiente" | "firmado", firmado: string | null = null) => ({
+  const recibo = (
+    id: string,
+    empleado: string,
+    estadoRecibo: "pendiente" | "firmado",
+    firmado: string | null = null,
+    tipo: "sueldo" | "aguinaldo" = "sueldo",
+  ) => ({
     id,
     empleado_id: empleado,
+    tipo,
     estado: estadoRecibo,
     firmado_at: firmado,
     cargado_at: "2026-11-10T13:00:00Z",
@@ -114,6 +129,7 @@ describe("armarFilas (decision 6)", () => {
       [recibo("r-b", B, "firmado", "2026-11-12T18:30:00Z"), recibo("r-c", C, "pendiente")],
       new Set([C]),
       [persona(A, "Ana", "Zapata"), persona(B, "Beto", "Álvarez"), persona(C, "Caro", "Medina")],
+      11,
     );
     expect(filas.map((f) => [f.nombre, f.estado, f.inactiva, f.firmadoAt])).toEqual([
       ["Beto Álvarez", "firmado", false, "12/11/2026 15:30"],
@@ -126,12 +142,45 @@ describe("armarFilas (decision 6)", () => {
   });
 
   it("a deactivated account without a receipt is not listed", () => {
-    expect(armarFilas([A], [], new Set([C]), [persona(A, "Ana", "Gómez")]).map((f) => f.empleadoId)).toEqual([A]);
+    expect(armarFilas([A], [], new Set([C]), [persona(A, "Ana", "Gómez")], 11).map((f) => f.empleadoId)).toEqual([A]);
   });
 
   it("the shown name is never an id", () => {
-    const filas = armarFilas([SIN_DATOS], [], new Set(), []);
+    const filas = armarFilas([SIN_DATOS], [], new Set(), [], 11);
     expect(filas[0].nombre).toBe(copyRecibos.usuarioNoDisponible);
+  });
+
+  it("CR-7: a month without aguinaldo has one type per row; an aguinaldo row is never read there", () => {
+    const filas = armarFilas([A], [recibo("r-a", A, "pendiente")], new Set(), [persona(A, "Ana", "Gómez")], 3);
+    expect(filas[0].recibos.map((r) => r.tipo)).toEqual(["sueldo"]);
+    expect(contarTipo(filas, "aguinaldo")).toEqual({ firmado: 0, pendiente: 0, sin_recibo: 0 });
+  });
+
+  it("CR-7: June and December rows have both types; a missing aguinaldo is sin_recibo; counts per type; the row fields are the sueldo ones", () => {
+    const filas = armarFilas(
+      [A, B],
+      [
+        recibo("s-a", A, "firmado", "2026-06-30T18:30:00Z"),
+        recibo("g-a", A, "pendiente", null, "aguinaldo"),
+        recibo("s-b", B, "pendiente"),
+      ],
+      new Set(),
+      [persona(A, "Ana", "Gómez"), persona(B, "Beto", "Pérez")],
+      6,
+    );
+    expect(filas.map((f) => f.recibos.map((r) => [r.tipo, r.estado, r.reciboId]))).toEqual([
+      [
+        ["sueldo", "firmado", "s-a"],
+        ["aguinaldo", "pendiente", "g-a"],
+      ],
+      [
+        ["sueldo", "pendiente", "s-b"],
+        ["aguinaldo", "sin_recibo", null],
+      ],
+    ]);
+    expect(filas[0]).toMatchObject({ estado: "firmado", reciboId: "s-a", firmadoAt: "30/06/2026 15:30" });
+    expect(contarTipo(filas, "sueldo")).toEqual({ firmado: 1, pendiente: 1, sin_recibo: 0 });
+    expect(contarTipo(filas, "aguinaldo")).toEqual({ firmado: 0, pendiente: 1, sin_recibo: 1 });
   });
 });
 
@@ -140,6 +189,7 @@ describe("armarDetalle (decision 8)", () => {
   const recibo = {
     id: "r1",
     empleado_id: A,
+    tipo: "sueldo" as const,
     estado: "firmado" as const,
     cargado_at: "2026-11-10T13:00:00Z",
     cargado_por: ADMIN,
@@ -169,6 +219,7 @@ describe("armarDetalle (decision 8)", () => {
     );
     expect(detalle).toEqual({
       reciboId: "r1",
+      tipo: "sueldo",
       nombre: "Ana Gómez",
       periodo: { anio: 2026, mes: 11, estado: "publicado" },
       actual: { estado: "firmado", cargadoAt: "10/11/2026 10:00", cargadoPor: "Admin Prueba" },
@@ -256,6 +307,7 @@ describe("only Empleado receipt owners (RF-05, decision 1; AUD-06-01)", () => {
           in: (columna: string, vs: unknown[]) => ((filas = filas.filter((f) => vs.includes(valor(f, columna)))), consulta),
           order: (columna: string) => ((filas = [...filas].sort((a, b) => String(valor(a, columna)).localeCompare(String(valor(b, columna))))), consulta),
           range: async (desde: number, hasta: number) => ({ data: filas.slice(desde, hasta + 1), error: null }),
+          maybeSingle: async () => ({ data: filas[0] ?? null, error: null }),
           then: (resolver: (r: { data: Fila[]; error: null }) => unknown) => Promise.resolve({ data: filas, error: null }).then(resolver),
         };
         return consulta;
@@ -273,6 +325,7 @@ describe("only Empleado receipt owners (RF-05, decision 1; AUD-06-01)", () => {
     id,
     empleado_id: empleado,
     periodo_id: PERIODO,
+    tipo: "sueldo",
     estado: "pendiente",
     firmado_at: null,
     cargado_at: "2026-11-10T13:00:00Z",
@@ -280,6 +333,7 @@ describe("only Empleado receipt owners (RF-05, decision 1; AUD-06-01)", () => {
     profiles: { role: perfilDe(empleado).role, estado_cuenta: perfilDe(empleado).estado_cuenta },
   });
   const tablas = () => ({
+    recibo_periodos: [{ id: PERIODO, mes: 11 }],
     profiles: perfiles,
     recibos: [recibo("r-a", A), recibo("r-c", C), recibo("r-admin", ADMIN)],
     legajos: [
