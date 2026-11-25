@@ -303,7 +303,8 @@ function FilaRecibo({ fila, periodo, editable }: { fila: FilaCarga; periodo: Per
   const [arrastrando, setArrastrando] = useState(false);
   const [mensaje, setMensaje] = useState<{ texto: string; error: boolean } | null>(null);
   const [pregunta, setPregunta] = useState<Pregunta | null>(null);
-  const ocupado = fase !== "libre" || pregunta !== null;
+  const [sinLugarFirma, setSinLugarFirma] = useState(false);
+  const ocupado = fase !== "libre" || pregunta !== null || sinLugarFirma;
   const ids = { periodoId: periodo.id, empleadoId: fila.empleadoId };
 
   // The answer to the last registration: done, or the next question.
@@ -318,6 +319,9 @@ function FilaRecibo({ fila, periodo, editable }: { fila: FilaCarga; periodo: Per
     const paso = pasoSiguiente(result.data);
     if (paso.tipo === "listo") {
       setMensaje({ texto: t.fila.cargado, error: false });
+      // CR-6: registered; the Admin learns where the signature will go. It
+      // comes last, after the DNI and replacement answers.
+      setSinLugarFirma(paso.avisoLugarFirma);
       router.refresh();
       return;
     }
@@ -455,7 +459,21 @@ function FilaRecibo({ fila, periodo, editable }: { fila: FilaCarga; periodo: Per
           onRespuesta={(acepta) => void contestar(acepta)}
         />
       ) : null}
+      {sinLugarFirma ? <SinLugarFirmaDialog nombre={fila.nombre} onCerrar={() => setSinLugarFirma(false)} /> : null}
     </li>
+  );
+}
+
+// CR-6: the registered file has no "Firma Empleado" spot. Informative: the
+// receipt is saved; Entendido (or Escape) closes it.
+function SinLugarFirmaDialog({ nombre, onCerrar }: { nombre: string; onCerrar: () => void }) {
+  const d = t.dialogos.sinLugarFirma;
+  return (
+    <Dialog open onClose={onCerrar} title={d.title} footer={<Button onClick={onCerrar}>{d.entendido}</Button>}>
+      <p className="text-ink-soft" data-testid="aviso-lugar-firma">
+        {formatCopy(d.body, { nombre })}
+      </p>
+    </Dialog>
   );
 }
 

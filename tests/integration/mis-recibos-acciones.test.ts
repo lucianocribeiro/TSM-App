@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { copy } from "@/lib/copy/es-AR";
 import { copyMisRecibos } from "@/lib/copy/mis-recibos";
+import { leerPdfCrudo } from "../../e2e/pdf-crudo";
 import { pdfConTexto } from "../pdf-minimo";
 import { pngFirma } from "../png-minimo";
 import { anonClient, createTestUser, deleteTestUsers, serviceClient, type TestUser } from "./helpers";
@@ -47,10 +48,14 @@ const como = (user: TestUser) => {
 };
 
 // A pending receipt with a real PDF, in a period of the given state.
-async function reciboPendiente(user: TestUser, estado: "publicado" | "cerrado" = "publicado") {
+async function reciboPendiente(
+  user: TestUser,
+  estado: "publicado" | "cerrado" = "publicado",
+  lineas: readonly string[] = ["RECIBO DE HABERES - EMPRESA DE PRUEBA", "Periodo de prueba"],
+) {
   const periodo = await nuevoPeriodo(service, admin.id, estado);
   const path = rutaRecibo(user.id, periodo.id);
-  await subir(service, RECIBOS_BUCKET, path, pdfConTexto(["RECIBO DE HABERES - EMPRESA DE PRUEBA", "Periodo de prueba"]), "application/pdf");
+  await subir(service, RECIBOS_BUCKET, path, pdfConTexto(lineas), "application/pdf");
   const { data, error } = await service
     .from("recibos")
     .insert({ periodo_id: periodo.id, empleado_id: user.id, archivo_path: path, archivo_bytes: 900, cargado_por: admin.id })
@@ -138,6 +143,41 @@ describe("signing", () => {
     expect(texto.ok && texto.paginas.at(-1)).toContain("(hora de Argentina)");
 
     expect((await ana.client.rpc("mis_recibos_pendientes_count")).data).toBe(antes - 1);
+  });
+
+  it("CR-6: a receipt with two Firma Empleado spots gets the signature on both and one stamp line; the evidence is the same", async () => {
+    // pdfConTexto writes line i at x 50, baseline 780 - 18 i (12 pt Helvetica).
+    const puntos = "..............................";
+    const r = await reciboPendiente(ana, "publicado", ["RECIBO DE HABERES - EMPRESA DE PRUEBA", "ORIGINAL", puntos, "Firma Empleado", "DUPLICADO", puntos, "Firma Empleado"]);
+    // Ana's signature is the one registered above (signature tests).
+    como(ana);
+    expect(await acciones.firmarRecibo({ reciboId: r.id })).toMatchObject({ ok: true, data: { estado: "firmado" } });
+
+    const { data: fila } = await service.from("recibos").select("archivo_path").eq("id", r.id).single();
+    const { data: firmado } = await service.storage.from(RECIBOS_BUCKET).download(fila!.archivo_path);
+    const pdf = leerPdfCrudo(Buffer.from(await firmado!.arrayBuffer()));
+    expect(pdf.conMascara).toBe(true);
+    // "Firma Empleado" is 88.02 pt wide: centered at x 94.01; each signature
+    // 2 pt above its dotted line (lines 2 and 5: baselines 744 and 690).
+    expect(pdf.imagenes).toHaveLength(2);
+    for (const [caja, linea] of pdf.imagenes.map((caja, i) => [caja, [744, 690][i]] as const)) {
+      expect(caja.x + caja.ancho / 2).toBeCloseTo(94.01, 1);
+      expect(caja.y).toBeCloseTo(linea + 2, 1);
+    }
+    const lineas = pdf.textosUbicados.filter((t) => t.texto.startsWith("Firmado electrónicamente por Ana Prueba Firma el "));
+    expect(lineas).toHaveLength(1);
+    expect(lineas[0].y).toBeCloseTo(24, 1);
+
+    // The evidence row has the same shape as for any other receipt.
+    const { data: evidencia } = await service.from("recibo_firmas").select("*").eq("recibo_id", r.id);
+    expect(evidencia).toHaveLength(1);
+    const otro = await reciboPendiente(ana);
+    como(ana);
+    expect((await acciones.firmarRecibo({ reciboId: otro.id })).ok).toBe(true);
+    const { data: evidenciaOtra } = await service.from("recibo_firmas").select("*").eq("recibo_id", otro.id);
+    expect(Object.keys(evidencia![0]).sort()).toEqual(Object.keys(evidenciaOtra![0]).sort());
+    const sinLugar = await service.storage.from(RECIBOS_BUCKET).download((await service.from("recibos").select("archivo_path").eq("id", otro.id).single()).data!.archivo_path);
+    expect(leerPdfCrudo(Buffer.from(await sinLugar.data!.arrayBuffer())).imagenes).toHaveLength(1);
   });
 
   it("storage after signing: the employee reads the signed file and not the old path; the Admin reads the signed file", async () => {

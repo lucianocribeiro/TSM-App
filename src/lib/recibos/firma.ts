@@ -17,6 +17,7 @@ import {
 } from "./cliente-privilegiado";
 import { buildFirmaPath, buildReciboPath, parseFirmaPath } from "./paths";
 import { EstampaError, estamparFirma } from "./pdf-firma";
+import { ubicarLugaresFirma } from "./pdf-texto";
 import { crearUrlFirmadaFirma, crearUrlFirmadaRecibo } from "./signed-url";
 import { FIRMAS_BUCKET } from "./tipos";
 import { validarFirmaDeclarada, validarFirmaImagen, type MotivoArchivoInvalido } from "./validation";
@@ -233,7 +234,8 @@ export async function urlMiFirma(client: Client, yo: string, input: { version?: 
 // ---------------------------------------------------------------------------
 export type ResultadoFirma = { estado: "firmado"; firmadoAt: string } | { estado: "sin_firma" };
 
-// Stamps the current signature on the receipt (RF-17) and replaces the
+// Stamps the current signature on the receipt (RF-17: on every "Firma
+// Empleado" spot found in it, else at the bottom right, CR-6) and replaces the
 // unsigned file with the signed one (Constitution §11): the signed PDF is
 // stored at a new path first, the database switches the receipt to it and
 // writes the evidence, and only then is the unsigned file removed. The
@@ -262,9 +264,11 @@ export async function firmar(
   const [pdf, png] = await Promise.all([descargarRecibo(recibo.archivo_path), descargarFirma(firma.data.imagen_path)]);
   if (!pdf.ok || !png.ok) return fallo(e.firmarFallo);
 
+  // Never fails: no spot or an unreadable text layer means the default place.
+  const lugares = await ubicarLugaresFirma(pdf.bytes);
   let firmado: Uint8Array;
   try {
-    firmado = await estamparFirma(pdf.bytes, png.bytes, { nombre, firmadoEn });
+    firmado = await estamparFirma(pdf.bytes, png.bytes, { nombre, firmadoEn }, lugares);
   } catch (error) {
     console.error(`${LOG} stamp refused${error instanceof EstampaError ? ` (${error.motivo})` : ""}`);
     return fallo(e.firmarFallo);

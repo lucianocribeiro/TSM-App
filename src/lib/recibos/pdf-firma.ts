@@ -2,12 +2,15 @@ import "server-only";
 import { degrees, EncryptedPDFError, PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "@cantoo/pdf-lib";
 import { formatCopy } from "@/lib/copy/format";
 import { copyRecibosServidor } from "@/lib/copy/recibos-servidor";
+import type { LugarFirma, ResultadoLugares } from "./pdf-texto";
 
-// Signature stamp of a receipt (PRD Fase 2 RF-17, F2-07): the employee's
-// PNG signature and one line with their name, date and time, at the bottom
-// right of the last page as it is displayed (rotation and crop box
-// respected). Only the last page gets new content; nothing is written to
-// disk.
+// Signature stamp of a receipt (PRD Fase 2 RF-17, F2-07, CR-6): the
+// employee's PNG signature on every "Firma Empleado" spot found
+// (ubicarLugaresFirma, pdf-texto.ts), just above its dotted line; with no
+// spot, once at the bottom right of the last page. One line with their name,
+// date and time always goes at the bottom right of the last page. Pages as
+// displayed (rotation and crop box respected); only the pages that get a
+// signature or the line get new content; nothing is written to disk.
 
 export const FIRMA_ANCHO_MAX_PT = 160;
 export const FIRMA_ALTO_MAX_PT = 60;
@@ -16,6 +19,8 @@ export const MARGEN_DERECHO_PT = 36;
 const TAMANO_TEXTO_PT = 8;
 const TAMANO_TEXTO_MIN_PT = 5;
 const SEPARACION_PT = 4;
+// Between a spot's dotted line (or its label, with no line) and the signature.
+export const SEPARACION_LUGAR_PT = 2;
 const ZONA_HORARIA = "America/Argentina/Buenos_Aires";
 const REEMPLAZO = "?";
 
@@ -71,7 +76,28 @@ export function medidaFirma(anchoPx: number, altoPx: number): { ancho: number; a
   return { ancho: anchoPx * escala, alto: altoPx * escala };
 }
 
-export async function estamparFirma(pdf: Uint8Array, firmaPng: Uint8Array, datos: DatosEstampa): Promise<Uint8Array> {
+// Where the signature goes for one spot, on the page as displayed: centered
+// on the label, its bottom edge just above the dotted line (or the label),
+// shifted in so it never leaves the page.
+export function posicionEnLugar(
+  lugar: LugarFirma,
+  firma: { ancho: number; alto: number },
+  pagina: { ancho: number; alto: number },
+): { x: number; y: number } {
+  const { etiqueta, linea } = lugar;
+  const base = linea ? linea.y : etiqueta.y + etiqueta.alto;
+  const x = etiqueta.x + etiqueta.ancho / 2 - firma.ancho / 2;
+  const y = base + SEPARACION_LUGAR_PT;
+  const dentro = (valor: number, maximo: number) => Math.min(Math.max(valor, 0), Math.max(maximo, 0));
+  return { x: dentro(x, pagina.ancho - firma.ancho), y: dentro(y, pagina.alto - firma.alto) };
+}
+
+export async function estamparFirma(
+  pdf: Uint8Array,
+  firmaPng: Uint8Array,
+  datos: DatosEstampa,
+  lugares: ResultadoLugares = { estado: "no_encontrado" },
+): Promise<Uint8Array> {
   let documento: PDFDocument;
   try {
     documento = await PDFDocument.load(pdf, { updateMetadata: false });
@@ -106,13 +132,22 @@ export async function estamparFirma(pdf: Uint8Array, firmaPng: Uint8Array, datos
 
   const { ancho: anchoFirma, alto: altoFirma } = medidaFirma(imagen.width, imagen.height);
 
-  // Bottom right of the page as displayed: the line, and the signature above it.
+  // The spots found on pages of this file; none: the bottom right of the
+  // last page, above the line.
+  const enLugares = lugares.estado === "encontrado" ? lugares.lugares.filter((l) => paginas[l.pagina - 1] !== undefined) : [];
+  for (const lugar of enLugares) {
+    const pagina = paginas[lugar.pagina - 1];
+    const suya = vistaDePagina(pagina);
+    const { x, y } = posicionEnLugar(lugar, { ancho: anchoFirma, alto: altoFirma }, suya);
+    pagina.drawImage(imagen, { ...suya.aPagina(x, y), width: anchoFirma, height: altoFirma, rotate: degrees(suya.giro) });
+  }
+  if (enLugares.length === 0) {
+    const firma = vista.aPagina(vista.ancho - MARGEN_DERECHO_PT - anchoFirma, MARGEN_INFERIOR_PT + tamano + SEPARACION_PT);
+    ultima.drawImage(imagen, { ...firma, width: anchoFirma, height: altoFirma, rotate: degrees(vista.giro) });
+  }
+
+  // Bottom right of the last page as displayed, in every case.
   const texto = vista.aPagina(vista.ancho - MARGEN_DERECHO_PT - anchoTexto, MARGEN_INFERIOR_PT);
-  const firma = vista.aPagina(
-    vista.ancho - MARGEN_DERECHO_PT - anchoFirma,
-    MARGEN_INFERIOR_PT + tamano + SEPARACION_PT,
-  );
-  ultima.drawImage(imagen, { ...firma, width: anchoFirma, height: altoFirma, rotate: degrees(vista.giro) });
   ultima.drawText(linea, { ...texto, size: tamano, font, rotate: degrees(vista.giro) });
 
   return documento.save();

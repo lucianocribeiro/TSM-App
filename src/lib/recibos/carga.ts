@@ -7,7 +7,7 @@ import type { Database } from "@/lib/supabase/database.types";
 import type { Confirmaciones, DetalleNoVerificable, MotivoDni, ResultadoRegistro } from "./carga-flujo";
 import { barrerHuerfanos, crearUrlSubidaReciboPrivilegiada, descargarRecibo, eliminarRecibo } from "./cliente-privilegiado";
 import { buildReciboPath, parseReciboPath } from "./paths";
-import { verificarDniEnPdf, type ResultadoDni } from "./pdf-texto";
+import { ubicarLugaresFirma, verificarDniEnPdf, type ResultadoDni } from "./pdf-texto";
 import { crearUrlFirmadaRecibo } from "./signed-url";
 import { RECIBOS_BUCKET } from "./tipos";
 import { validarReciboArchivo, validarReciboDeclarado, type MotivoArchivoInvalido } from "./validation";
@@ -224,7 +224,19 @@ export async function registrar(client: Client, input: InputRegistro): Promise<A
     return { ok: true, data: { estado: "confirmar_reemplazo", firmado: error.details === "firmado" } };
   }
   if (error || !data) return fallarYLimpiar(path, mensajeDeFuncion(error, e.registroFallo), "registration");
-  return { ok: true, data: { estado: "registrado", reciboId: data } };
+
+  // CR-6: whether the signature will find its spot, on the same stored bytes.
+  // Informative only: the receipt is already registered as it is.
+  const lugares = await ubicarLugaresFirma(archivo.bytes);
+  return {
+    ok: true,
+    data: {
+      estado: "registrado",
+      reciboId: data,
+      lugarFirma: lugares.estado,
+      ...(lugares.estado === "encontrado" ? { lugares: lugares.lugares.length } : {}),
+    },
+  };
 }
 
 export type InputDescarte = { periodoId: string; empleadoId: string; path: string };

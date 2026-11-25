@@ -413,6 +413,26 @@ const PANTALLAS: Pantalla[] = [
     lista: (page) => page.getByRole("dialog", { name: copyRecibos.dialogos.dniNoEncontrado.title }),
   },
   {
+    // CR-6: a registered file without the "Firma Empleado" spot.
+    nombre: "recibos-sin-lugar-firma",
+    abrir: async (page) => {
+      filaVisual = await abrirRecibos(page, "recibos-lugar");
+    },
+    trasCargar: async (page) => {
+      await page
+        .getByRole("listitem", { name: filaVisual })
+        .locator('input[type="file"]')
+        .setInputFiles({ name: "recibo.pdf", mimeType: "application/pdf", buffer: pdfConTexto(["RECIBO DE PRUEBA", "DNI 27333444"]) });
+      // Each combination reloads and uploads again: from the second one on,
+      // the employee has a receipt and the replacement question comes first.
+      const reemplazo = page.getByRole("dialog", { name: copyRecibos.dialogos.reemplazo.title });
+      const aviso = page.getByRole("dialog", { name: copyRecibos.dialogos.sinLugarFirma.title });
+      await expect(reemplazo.or(aviso)).toBeVisible();
+      if (await reemplazo.isVisible()) await reemplazo.getByRole("button", { name: copyRecibos.dialogos.reemplazo.confirmar }).click();
+    },
+    lista: (page) => page.getByRole("dialog", { name: copyRecibos.dialogos.sinLugarFirma.title }),
+  },
+  {
     nombre: "recibos-estado",
     abrir: async (page) => {
       estadoVisual = await abrirEstado(page, "recibos-estado");

@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   barrer: vi.fn(),
   urlSubida: vi.fn(),
   dni: vi.fn(),
+  lugares: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -22,7 +23,10 @@ vi.mock("./cliente-privilegiado", () => ({
   barrerHuerfanos: (...a: unknown[]) => mocks.barrer(...a),
   crearUrlSubidaReciboPrivilegiada: (...a: unknown[]) => mocks.urlSubida(...a),
 }));
-vi.mock("./pdf-texto", () => ({ verificarDniEnPdf: (...a: unknown[]) => mocks.dni(...a) }));
+vi.mock("./pdf-texto", () => ({
+  verificarDniEnPdf: (...a: unknown[]) => mocks.dni(...a),
+  ubicarLugaresFirma: (...a: unknown[]) => mocks.lugares(...a),
+}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 
 const { descartar, mensajeDeFuncion, motivoDeDni, prepararSubida, registrar } = await import("./carga");
@@ -32,6 +36,9 @@ const EMPLEADO = "22222222-2222-4222-8222-222222222222";
 const PERIODO = "33333333-3333-4333-8333-333333333333";
 const PATH = `${EMPLEADO}/${PERIODO}/44444444-4444-4444-8444-444444444444.pdf`;
 const PDF = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]);
+const LUGAR = { pagina: 1, etiqueta: { x: 1, y: 2, ancho: 3, alto: 4 }, linea: null };
+// The registration outcome with the two spots the default double finds.
+const REGISTRADO = { estado: "registrado", reciboId: "recibo-id", lugarFirma: "encontrado", lugares: 2 };
 
 type Respuesta = { data: unknown; error: unknown };
 // A session client double: each table answers from `tablas` ("tabla:una"
@@ -72,6 +79,7 @@ beforeEach(() => {
   mocks.eliminar.mockResolvedValue(true);
   mocks.barrer.mockResolvedValue({ ok: true, eliminados: 0 });
   mocks.dni.mockResolvedValue({ estado: "encontrado" });
+  mocks.lugares.mockResolvedValue({ estado: "encontrado", lugares: [LUGAR, LUGAR] });
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
@@ -144,11 +152,42 @@ describe("registrar", () => {
 
   it("registers with no override when the DNI is found", async () => {
     const { client, llamadas } = cliente(base());
-    expect(await registrar(client, input)).toEqual({ ok: true, data: { estado: "registrado", reciboId: "recibo-id" } });
+    expect(await registrar(client, input)).toEqual({ ok: true, data: REGISTRADO });
     expect(llamadas.rpc[0]).toEqual([
       "recibo_registrar",
       { p_periodo_id: PERIODO, p_empleado_id: EMPLEADO, p_archivo_path: PATH, p_archivo_bytes: PDF.byteLength, p_reemplazar: false },
     ]);
+  });
+
+  it("reports the signature spot check after registering, on the stored bytes, without changing the registration (CR-6)", async () => {
+    for (const [lugares, esperado] of [
+      [{ estado: "no_encontrado" }, { lugarFirma: "no_encontrado" }],
+      [{ estado: "no_verificable", motivo: "sin_texto" }, { lugarFirma: "no_verificable" }],
+      [{ estado: "encontrado", lugares: [LUGAR] }, { lugarFirma: "encontrado", lugares: 1 }],
+    ] as const) {
+      mocks.lugares.mockReset().mockResolvedValue(lugares);
+      const { client, llamadas } = cliente(base());
+      expect(await registrar(client, input)).toEqual({ ok: true, data: { estado: "registrado", reciboId: "recibo-id", ...esperado } });
+      expect(mocks.lugares.mock.calls).toEqual([[PDF]]);
+      expect(llamadas.rpc).toEqual([
+        [
+          "recibo_registrar",
+          { p_periodo_id: PERIODO, p_empleado_id: EMPLEADO, p_archivo_path: PATH, p_archivo_bytes: PDF.byteLength, p_reemplazar: false },
+        ],
+      ]);
+      // Only after the DNI check and the registration.
+      expect(mocks.lugares.mock.invocationCallOrder[0]).toBeGreaterThan(mocks.dni.mock.invocationCallOrder.at(-1)!);
+    }
+    expect(mocks.eliminar).not.toHaveBeenCalled();
+  });
+
+  it("does not check the signature spot while a question is pending or after a refusal", async () => {
+    mocks.dni.mockResolvedValue({ estado: "no_encontrado" });
+    expect(await registrar(cliente(base()).client, input)).toMatchObject({ ok: true, data: { estado: "confirmar_dni" } });
+    mocks.dni.mockResolvedValue({ estado: "encontrado" });
+    const rechazo = cliente(base(), { data: null, error: { hint: "periodo_cerrado" } });
+    expect(await registrar(rechazo.client, input)).toEqual({ ok: false, error: e.periodoCerrado });
+    expect(mocks.lugares).not.toHaveBeenCalled();
   });
 
   it("asks for the DNI confirmation and keeps the file; the confirmed call records the override", async () => {
@@ -158,7 +197,7 @@ describe("registrar", () => {
     expect(mocks.eliminar).not.toHaveBeenCalled();
     expect(llamadas.rpc).toEqual([]);
 
-    expect(await registrar(client, { ...input, confirmarDni: "no_verificable" })).toEqual({ ok: true, data: { estado: "registrado", reciboId: "recibo-id" } });
+    expect(await registrar(client, { ...input, confirmarDni: "no_verificable" })).toEqual({ ok: true, data: REGISTRADO });
     expect(llamadas.rpc[0]).toEqual(["recibo_registrar", expect.objectContaining({ p_override_motivo: "no_verificable" })]);
   });
 
@@ -185,7 +224,7 @@ describe("registrar", () => {
     // Confirmed: the function replaces.
     expect(await registrar(firmado.client, { ...input, confirmarReemplazo: true })).toEqual({
       ok: true,
-      data: { estado: "registrado", reciboId: "recibo-id" },
+      data: REGISTRADO,
     });
     expect(firmado.llamadas.rpc[0]).toEqual(["recibo_registrar", expect.objectContaining({ p_reemplazar: true })]);
   });

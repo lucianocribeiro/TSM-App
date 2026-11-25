@@ -44,16 +44,18 @@ async function mesLibre(): Promise<{ anio: number; mes: number }> {
   throw new Error("no free month");
 }
 
-const recibo = (dni: string) => ({
+// With the printed "Firma Empleado" spot (CR-6) unless asked otherwise.
+const LUGAR_FIRMA = ["..............................", "Firma Empleado"];
+const recibo = (dni: string, conLugar = true) => ({
   name: "recibo.pdf",
   mimeType: "application/pdf",
-  buffer: pdfConTexto(["RECIBO DE HABERES - EMPRESA DE PRUEBA", `DNI ${dni}`]),
+  buffer: pdfConTexto(["RECIBO DE HABERES - EMPRESA DE PRUEBA", `DNI ${dni}`, ...(conLugar ? LUGAR_FIRMA : [])]),
 });
 
 const fila = (page: Page, nombre: string) => page.getByRole("list", { name: t.tabla.label }).getByRole("listitem", { name: nombre });
 
-async function subirEn(page: Page, nombre: string, dni: string) {
-  await fila(page, nombre).locator('input[type="file"]').setInputFiles(recibo(dni));
+async function subirEn(page: Page, nombre: string, dni: string, conLugar = true) {
+  await fila(page, nombre).locator('input[type="file"]').setInputFiles(recibo(dni, conLugar));
 }
 
 async function crearPeriodo(page: Page) {
@@ -148,6 +150,42 @@ test("Admin: create a period, upload, accept a DNI mismatch, replace, reject, pu
   expect(periodo).toEqual({ estado: "publicado" });
   const { data: historial } = await service.from("recibo_periodo_historial").select("accion").eq("periodo_id", periodoId).order("created_at");
   expect(historial?.map((h) => h.accion)).toEqual(["creado", "publicado", "cerrado", "reabierto"]);
+});
+
+test("CR-6: a file without the Firma Empleado spot is registered and the Admin is told, after the replacement question; with it, nothing", async ({ page }) => {
+  test.setTimeout(90_000);
+  const caro = await empleadoConDni("caro");
+  await loginAs(page, await adminNuevo("recibos-lugar", cuentas.add));
+  await page.goto("/recibos");
+  const { periodoId } = await crearPeriodo(page);
+  const aviso = page.getByRole("dialog", { name: t.dialogos.sinLugarFirma.title });
+
+  // No spot: registered, then the notice; Entendido closes it.
+  await subirEn(page, caro.nombre, caro.dni, false);
+  await expect(aviso.getByTestId("aviso-lugar-firma")).toHaveText(formatCopy(t.dialogos.sinLugarFirma.body, { nombre: caro.nombre }));
+  await expect(fila(page, caro.nombre).getByText(t.fila.cargado)).toBeVisible();
+  const primero = await reciboDe(periodoId, caro.id);
+  expect(primero).toMatchObject({ estado: "pendiente" });
+  await aviso.getByRole("button", { name: t.dialogos.sinLugarFirma.entendido }).click();
+  await expect(aviso).toHaveCount(0);
+
+  // With the spot, as a replacement: the question, then no notice.
+  await subirEn(page, caro.nombre, caro.dni);
+  await page.getByRole("dialog", { name: t.dialogos.reemplazo.title }).getByRole("button", { name: t.dialogos.reemplazo.confirmar }).click();
+  await expect(fila(page, caro.nombre).getByText(t.fila.cargado)).toBeVisible();
+  await expect.poll(async () => (await reciboDe(periodoId, caro.id))?.archivo_path).not.toBe(primero!.archivo_path);
+  await expect(aviso).toHaveCount(0);
+  await expect(fila(page, caro.nombre).getByRole("button", { name: t.fila.reemplazar })).toBeEnabled();
+
+  // Without the spot again, as a replacement: the notice comes after the question, never instead.
+  await subirEn(page, caro.nombre, caro.dni, false);
+  const reemplazo = page.getByRole("dialog", { name: t.dialogos.reemplazo.title });
+  await expect(reemplazo).toBeVisible();
+  await expect(aviso).toHaveCount(0);
+  await reemplazo.getByRole("button", { name: t.dialogos.reemplazo.confirmar }).click();
+  await expect(aviso).toBeVisible();
+  await aviso.getByRole("button", { name: t.dialogos.sinLugarFirma.entendido }).click();
+  await expect(aviso).toHaveCount(0);
 });
 
 test("an Empleado is refused on /recibos like on other Admin routes, and has no Recibos menu item", async ({ page }) => {

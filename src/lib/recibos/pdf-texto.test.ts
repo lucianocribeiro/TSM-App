@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { PDFDocument, rgb, StandardFonts } from "@cantoo/pdf-lib";
+import { degrees, PDFDocument, rgb, StandardFonts } from "@cantoo/pdf-lib";
 
 vi.mock("server-only", () => ({}));
 
-const { extraerTextoPdf, MAX_PAGINAS_DNI, patronDni, verificarDniEnPdf } = await import("./pdf-texto");
+const { DISTANCIA_MAX_LINEA_PT, extraerTextoPdf, MAX_LUGARES_FIRMA, MAX_PAGINAS_DNI, patronDni, ubicarLugaresFirma, verificarDniEnPdf } =
+  await import("./pdf-texto");
 
 // Invented values only: no real DNI, CUIL or name.
 const DNI = "12345678";
@@ -145,5 +146,131 @@ describe("patronDni", () => {
     for (const texto of ["112345678", "123456789", "1234567", "12-345-678", "12. 345.678"]) {
       expect(patron.test(texto), texto).toBe(false);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Signature spots (CR-6)
+// ---------------------------------------------------------------------------
+type Texto = { texto: string; x: number; y: number; size?: number };
+
+// Pages of 595 x 842 with text at the given places (one text item each).
+async function pdfUbicado(paginas: Texto[][], giro = 0): Promise<Uint8Array> {
+  const documento = await PDFDocument.create();
+  const font = await documento.embedFont(StandardFonts.Helvetica);
+  for (const textos of paginas) {
+    const pagina = documento.addPage([595, 842]);
+    if (giro) pagina.setRotation(degrees(giro));
+    for (const t of textos) pagina.drawText(t.texto, { x: t.x, y: t.y, size: t.size ?? 10, font });
+  }
+  return documento.save();
+}
+
+// A dashed text line and the label under it, 14 pt apart.
+const lugar = (x: number, y: number, etiqueta = "Firma Empleado"): Texto[] => [
+  { texto: "------------------------------", x, y: y + 14 },
+  { texto: etiqueta, x: x + 20, y },
+];
+
+async function lugares(pdf: Uint8Array) {
+  const resultado = await ubicarLugaresFirma(pdf);
+  if (resultado.estado !== "encontrado") throw new Error(`no spots: ${JSON.stringify(resultado)}`);
+  return resultado.lugares;
+}
+
+describe("ubicarLugaresFirma", () => {
+  it("finds the label under a dashed text line, with both positions", async () => {
+    const [l, ...resto] = await lugares(await pdfUbicado([[{ texto: "RECIBO DE HABERES", x: 50, y: 780 }, ...lugar(300, 100)]]));
+    expect(resto).toEqual([]);
+    expect(l.pagina).toBe(1);
+    expect(l.etiqueta.x).toBeCloseTo(320, 0);
+    expect(l.etiqueta.y).toBeCloseTo(100, 0);
+    expect(l.etiqueta.ancho).toBeGreaterThan(50);
+    expect(l.etiqueta.alto).toBeCloseTo(10, 0);
+    expect(l.linea).not.toBeNull();
+    expect(l.linea!.x).toBeCloseTo(300, 0);
+    expect(l.linea!.y).toBeCloseTo(114, 0);
+    expect(l.linea!.ancho).toBeGreaterThan(l.etiqueta.ancho);
+  });
+
+  it.each(["FIRMA DEL EMPLEADO", "firma del empleado", "Firma Empléado", "Firma  del   Empleado", "Lugar y fecha Firma Empleado"])(
+    "accepts the variant %j",
+    async (etiqueta) => {
+      expect(await lugares(await pdfUbicado([lugar(300, 100, etiqueta)]))).toHaveLength(1);
+    },
+  );
+
+  it("accepts the label split into two text items on one line, and places it over both", async () => {
+    const pdf = await pdfUbicado([[{ texto: "Firma", x: 300, y: 100 }, { texto: "Empleado", x: 330, y: 100 }]]);
+    const [l] = await lugares(pdf);
+    expect(l.etiqueta.x).toBeCloseTo(300, 0);
+    expect(l.etiqueta.x + l.etiqueta.ancho).toBeGreaterThan(360);
+  });
+
+  it.each([
+    ["the words on two lines", [{ texto: "Firma", x: 300, y: 112 }, { texto: "Empleado", x: 300, y: 100 }]],
+    ["the words far apart on one line", [{ texto: "Firma", x: 100, y: 100 }, { texto: "Empleado", x: 400, y: 100 }]],
+    ["another word", [{ texto: "Firma Empleador", x: 300, y: 100 }]],
+    ["no label", [{ texto: "RECIBO DE HABERES", x: 50, y: 780 }]],
+  ])("no_encontrado with %s", async (_caso, textos) => {
+    expect(await ubicarLugaresFirma(await pdfUbicado([textos]))).toEqual({ estado: "no_encontrado" });
+  });
+
+  it("orders spots by page, top to bottom, then left to right", async () => {
+    const pdf = await pdfUbicado([
+      [...lugar(320, 100), ...lugar(40, 100), ...lugar(40, 500)],
+      [...lugar(40, 300)],
+    ]);
+    const orden = (await lugares(pdf)).map((l) => [l.pagina, Math.round(l.etiqueta.x), Math.round(l.etiqueta.y)]);
+    expect(orden).toEqual([
+      [1, 60, 500],
+      [1, 60, 100],
+      [1, 340, 100],
+      [2, 60, 300],
+    ]);
+  });
+
+  it("gives linea null without a dotted text line, or with one too far or beside the label", async () => {
+    const sinLinea = await lugares(await pdfUbicado([[{ texto: "Firma Empleado", x: 300, y: 100 }]]));
+    expect(sinLinea[0].linea).toBeNull();
+    const lejos = await pdfUbicado([[{ texto: "..............", x: 300, y: 100 + DISTANCIA_MAX_LINEA_PT + 4 }, { texto: "Firma Empleado", x: 300, y: 100 }]]);
+    expect((await lugares(lejos))[0].linea).toBeNull();
+    const alLado = await pdfUbicado([[{ texto: "..............", x: 50, y: 114 }, { texto: "Firma Empleado", x: 300, y: 100 }]]);
+    expect((await lugares(alLado))[0].linea).toBeNull();
+    // Too few dots, or other characters, are not a line.
+    const corta = await pdfUbicado([[{ texto: "....", x: 300, y: 114 }, { texto: "Firma Empleado", x: 300, y: 100 }]]);
+    expect((await lugares(corta))[0].linea).toBeNull();
+    const texto = await pdfUbicado([[{ texto: "Total ......... 100", x: 300, y: 114 }, { texto: "Firma Empleado", x: 300, y: 100 }]]);
+    expect((await lugares(texto))[0].linea).toBeNull();
+  });
+
+  it("takes the nearest dotted line above, within the distance", async () => {
+    const pdf = await pdfUbicado([
+      [
+        { texto: "______________________", x: 300, y: 100 + DISTANCIA_MAX_LINEA_PT - 2 },
+        { texto: "......................", x: 300, y: 112 },
+        { texto: "Firma Empleado", x: 310, y: 100 },
+      ],
+    ]);
+    expect((await lugares(pdf))[0].linea!.y).toBeCloseTo(112, 0);
+  });
+
+  it(`caps at ${MAX_LUGARES_FIRMA} spots: 11 labels give the first 10`, async () => {
+    const textos = Array.from({ length: 11 }, (_, i) => lugar(60, 780 - i * 60)).flat();
+    const encontrados = await lugares(await pdfUbicado([textos]));
+    expect(encontrados).toHaveLength(MAX_LUGARES_FIRMA);
+    expect(Math.round(encontrados.at(-1)!.etiqueta.y)).toBe(780 - 9 * 60);
+  });
+
+  it("works on a rotated page, in displayed coordinates", async () => {
+    // Text drawn upright on a page turned 90 degrees reads sideways: it is not a spot.
+    expect(await ubicarLugaresFirma(await pdfUbicado([lugar(300, 100)], 90))).toEqual({ estado: "no_encontrado" });
+  });
+
+  it("no_verificable for a scanned-style PDF, an unreadable file and too many pages", async () => {
+    expect(await ubicarLugaresFirma(await pdfSinTexto())).toEqual({ estado: "no_verificable", motivo: "sin_texto" });
+    expect(await ubicarLugaresFirma(new Uint8Array([1, 2, 3]))).toEqual({ estado: "no_verificable", motivo: "ilegible" });
+    const muchas = Array.from({ length: MAX_PAGINAS_DNI + 1 }, () => lugar(300, 100));
+    expect(await ubicarLugaresFirma(await pdfUbicado(muchas))).toEqual({ estado: "no_verificable", motivo: "demasiado_grande" });
   });
 });

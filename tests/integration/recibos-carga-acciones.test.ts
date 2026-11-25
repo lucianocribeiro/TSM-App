@@ -73,7 +73,7 @@ describe("registrarRecibo", () => {
     const p = await nuevoPeriodo(service, admin.id, "borrador");
     const path = await subir(p.id, reciboCon("30.111.222"));
     const result = await registrar(p.id, path);
-    expect(result).toEqual({ ok: true, data: { estado: "registrado", reciboId: expect.any(String) } });
+    expect(result).toEqual({ ok: true, data: { estado: "registrado", reciboId: expect.any(String), lugarFirma: "no_encontrado" } });
     const fila = await filaDe(p.id);
     expect(fila).toMatchObject({ archivo_path: path, estado: "pendiente" });
     expect(await overridesDe(fila!.id)).toEqual([]);
@@ -88,7 +88,7 @@ describe("registrarRecibo", () => {
     expect(await filaDe(p.id)).toBeNull();
 
     const result = await registrar(p.id, path, { confirmarDni: "dni_no_encontrado" });
-    expect(result).toEqual({ ok: true, data: { estado: "registrado", reciboId: expect.any(String) } });
+    expect(result).toEqual({ ok: true, data: { estado: "registrado", reciboId: expect.any(String), lugarFirma: "no_encontrado" } });
     const fila = await filaDe(p.id);
     expect(await overridesDe(fila!.id)).toEqual([{ motivo: "dni_no_encontrado", archivo_path: path, admin_id: admin.id }]);
   });
@@ -135,7 +135,7 @@ describe("registrarRecibo", () => {
     expect(await registrar(p.id, segundo)).toEqual({ ok: true, data: { estado: "confirmar_reemplazo", firmado: false } });
     expect(await registrar(p.id, segundo, { confirmarReemplazo: true })).toEqual({
       ok: true,
-      data: { estado: "registrado", reciboId: expect.any(String) },
+      data: { estado: "registrado", reciboId: expect.any(String), lugarFirma: "no_encontrado" },
     });
     const fila = await filaDe(p.id);
     expect(fila).toMatchObject({ archivo_path: segundo, estado: "pendiente" });

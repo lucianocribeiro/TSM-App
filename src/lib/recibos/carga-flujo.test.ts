@@ -3,7 +3,11 @@ import { MOTIVOS_DNI, pasoSiguiente, responder, type Paso } from "./carga-flujo"
 
 describe("pasoSiguiente", () => {
   it("maps each registration outcome to the next step", () => {
-    expect(pasoSiguiente({ estado: "registrado", reciboId: "r" })).toEqual({ tipo: "listo", reciboId: "r" });
+    expect(pasoSiguiente({ estado: "registrado", reciboId: "r", lugarFirma: "encontrado", lugares: 2 })).toEqual({
+      tipo: "listo",
+      reciboId: "r",
+      avisoLugarFirma: false,
+    });
     expect(pasoSiguiente({ estado: "confirmar_dni", motivo: "dni_no_encontrado" })).toEqual({ tipo: "dialogo_dni", motivo: "dni_no_encontrado" });
     expect(pasoSiguiente({ estado: "confirmar_dni", motivo: "no_verificable", detalle: "sin_texto" })).toEqual({
       tipo: "dialogo_dni",
@@ -11,6 +15,13 @@ describe("pasoSiguiente", () => {
       detalle: "sin_texto",
     });
     expect(pasoSiguiente({ estado: "confirmar_reemplazo", firmado: true })).toEqual({ tipo: "dialogo_reemplazo", firmado: true });
+  });
+});
+
+describe("pasoSiguiente: the signature spot notice (CR-6)", () => {
+  it("asks for the notice when the spot was not found or the text could not be read", () => {
+    expect(pasoSiguiente({ estado: "registrado", reciboId: "r", lugarFirma: "no_encontrado" })).toEqual({ tipo: "listo", reciboId: "r", avisoLugarFirma: true });
+    expect(pasoSiguiente({ estado: "registrado", reciboId: "r", lugarFirma: "no_verificable" })).toEqual({ tipo: "listo", reciboId: "r", avisoLugarFirma: true });
   });
 });
 
@@ -34,7 +45,7 @@ describe("responder", () => {
   });
 
   it("a finished step changes nothing", () => {
-    expect(responder({ confirmarReemplazo: true }, { tipo: "listo", reciboId: "r" }, true)).toEqual({ confirmarReemplazo: true });
+    expect(responder({ confirmarReemplazo: true }, { tipo: "listo", reciboId: "r", avisoLugarFirma: false }, true)).toEqual({ confirmarReemplazo: true });
   });
 
   it("the motivos are the database override reasons", () => {
