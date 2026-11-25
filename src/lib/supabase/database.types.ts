@@ -685,6 +685,7 @@ export type Database = {
           recibo_id: string
           reemplazado_at: string
           reemplazado_por: string
+          tipo: Database["public"]["Enums"]["recibo_tipo"]
         }
         Insert: {
           archivo_bytes: number
@@ -700,6 +701,7 @@ export type Database = {
           recibo_id: string
           reemplazado_at?: string
           reemplazado_por: string
+          tipo?: Database["public"]["Enums"]["recibo_tipo"]
         }
         Update: {
           archivo_bytes?: number
@@ -715,6 +717,7 @@ export type Database = {
           recibo_id?: string
           reemplazado_at?: string
           reemplazado_por?: string
+          tipo?: Database["public"]["Enums"]["recibo_tipo"]
         }
         Relationships: [
           {
@@ -915,6 +918,7 @@ export type Database = {
           firmado_at: string | null
           id: string
           periodo_id: string
+          tipo: Database["public"]["Enums"]["recibo_tipo"]
           updated_at: string
         }
         Insert: {
@@ -928,6 +932,7 @@ export type Database = {
           firmado_at?: string | null
           id?: string
           periodo_id: string
+          tipo?: Database["public"]["Enums"]["recibo_tipo"]
           updated_at?: string
         }
         Update: {
@@ -941,6 +946,7 @@ export type Database = {
           firmado_at?: string | null
           id?: string
           periodo_id?: string
+          tipo?: Database["public"]["Enums"]["recibo_tipo"]
           updated_at?: string
         }
         Relationships: [
@@ -1185,6 +1191,7 @@ export type Database = {
           p_override_motivo?: Database["public"]["Enums"]["recibo_override_motivo"]
           p_periodo_id: string
           p_reemplazar: boolean
+          p_tipo: Database["public"]["Enums"]["recibo_tipo"]
         }
         Returns: string
       }
@@ -1260,6 +1267,7 @@ export type Database = {
       recibo_override_motivo: "dni_no_encontrado" | "no_verificable" | "sin_dni"
       recibo_periodo_accion: "creado" | "publicado" | "cerrado" | "reabierto"
       recibo_periodo_estado: "borrador" | "publicado" | "cerrado"
+      recibo_tipo: "sueldo" | "aguinaldo"
       solicitud_estado: "pendiente" | "aprobada" | "rechazada" | "cancelada"
     }
     CompositeTypes: {
@@ -1437,6 +1445,7 @@ export const Constants = {
       ],
       recibo_periodo_accion: ["creado", "publicado", "cerrado", "reabierto"],
       recibo_periodo_estado: ["borrador", "publicado", "cerrado"],
+      recibo_tipo: ["sueldo", "aguinaldo"],
       solicitud_estado: ["pendiente", "aprobada", "rechazada", "cancelada"],
     },
   },
