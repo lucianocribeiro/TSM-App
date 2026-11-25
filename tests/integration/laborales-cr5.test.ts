@@ -145,13 +145,16 @@ describe("datos laborales rules (CR-5)", () => {
     });
 
     it("accepts the No convenio without them, and Comercio with or without them", async () => {
-      await acepta({ convenio_id: sinConvenio, tarea_id: null, categoria_id: null });
-      // Kept as No: another change does not reopen Tarea or Categoría.
-      await rechazo({ tarea_id: completo.tarea_id }, "sin_convenio");
-      await acepta({ convenio_id: comercio });
-      await acepta({ tarea_id: completo.tarea_id, categoria_id: completo.categoria_id });
-      await acepta({ tarea_id: null, categoria_id: null });
-      await escribirLaboral(service, legajo, completo);
+      try {
+        await acepta({ convenio_id: sinConvenio, tarea_id: null, categoria_id: null });
+        // Kept as No: another change does not reopen Tarea or Categoría.
+        await rechazo({ tarea_id: completo.tarea_id }, "sin_convenio");
+        await acepta({ convenio_id: comercio });
+        await acepta({ tarea_id: completo.tarea_id, categoria_id: completo.categoria_id });
+        await acepta({ tarea_id: null, categoria_id: null });
+      } finally {
+        await escribirLaboral(service, legajo, completo);
+      }
     });
   });
 
@@ -313,12 +316,22 @@ describe("datos laborales rules (CR-5)", () => {
       const { data: grupo } = await service.from("catalogo_items").select("id, posicion").eq("lista", "convenio").order("posicion");
       const direccion = grupo![0].id === no.id ? "abajo" : "arriba";
       const vuelta = direccion === "abajo" ? "arriba" : "abajo";
-      expect(await configuracion.moverItem({ id: no.id, version: no.version, direccion })).toEqual({ ok: true });
-      const movido = await itemNo();
-      expect(movido.posicion).not.toBe(no.posicion);
-      expect(await configuracion.moverItem({ id: no.id, version: movido.version, direccion: vuelta })).toEqual({ ok: true });
-      expect((await itemNo()).posicion).toBe(no.posicion);
-      expect((await eventos(no.id)).map((evento) => evento.accion)).toEqual(["reorden", "reorden"]);
+      try {
+        expect(await configuracion.moverItem({ id: no.id, version: no.version, direccion })).toEqual({ ok: true });
+        const movido = await itemNo();
+        expect(movido.posicion).not.toBe(no.posicion);
+        expect(await configuracion.moverItem({ id: no.id, version: movido.version, direccion: vuelta })).toEqual({ ok: true });
+        expect((await itemNo()).posicion).toBe(no.posicion);
+        expect((await eventos(no.id)).map((evento) => evento.accion)).toEqual(["reorden", "reorden"]);
+      } finally {
+        // The seeded item is shared: if it was left moved, it goes back the
+        // same way (one swap with the same neighbor). Its history rows name
+        // the test Admin and go in afterAll.
+        const ahora = await itemNo();
+        if (ahora.posicion !== no.posicion) {
+          await configuracion.moverItem({ id: no.id, version: ahora.version, direccion: vuelta });
+        }
+      }
     });
 
     it("a second sin convenio item is refused, and the mark is for the convenio list only", async () => {

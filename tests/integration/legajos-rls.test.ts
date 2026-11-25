@@ -283,30 +283,31 @@ describe("legajos and legajo_hijos RLS", () => {
         .single();
       if (setupError || !own) throw new Error(`child setup failed: ${setupError?.message}`);
       const childId = own.id;
+      try {
+        const listed = await empleadoA.client.from("legajo_hijos").select("id").eq("legajo_id", legajoA);
+        expect(listed.data?.map((row) => row.id)).toContain(childId);
 
-      const listed = await empleadoA.client.from("legajo_hijos").select("id").eq("legajo_id", legajoA);
-      expect(listed.data?.map((row) => row.id)).toContain(childId);
+        const added = await addChild(empleadoA.client, legajoA, "Hijo Nuevo (prueba)");
+        expect(added.data).toBeNull();
+        expect(added.error?.code).toBe(PERMISSION_DENIED);
 
-      const added = await addChild(empleadoA.client, legajoA, "Hijo Nuevo (prueba)");
-      expect(added.data).toBeNull();
-      expect(added.error?.code).toBe(PERMISSION_DENIED);
+        const edited = await empleadoA.client
+          .from("legajo_hijos")
+          .update({ nombre_completo: "Hijo Propio Editado (prueba)", fecha_nacimiento: "2018-06-06" })
+          .eq("id", childId)
+          .select();
+        expect(edited.error).toBeNull();
+        expect(edited.data).toEqual([]);
 
-      const edited = await empleadoA.client
-        .from("legajo_hijos")
-        .update({ nombre_completo: "Hijo Propio Editado (prueba)", fecha_nacimiento: "2018-06-06" })
-        .eq("id", childId)
-        .select();
-      expect(edited.error).toBeNull();
-      expect(edited.data).toEqual([]);
+        const deleted = await empleadoA.client.from("legajo_hijos").delete().eq("id", childId).select();
+        expect(deleted.error).toBeNull();
+        expect(deleted.data).toEqual([]);
 
-      const deleted = await empleadoA.client.from("legajo_hijos").delete().eq("id", childId).select();
-      expect(deleted.error).toBeNull();
-      expect(deleted.data).toEqual([]);
-
-      const { data: stored } = await service.from("legajo_hijos").select("nombre_completo, fecha_nacimiento").eq("legajo_id", legajoA);
-      expect(stored).toEqual([{ nombre_completo: "Hijo Propio (prueba)", fecha_nacimiento: "2018-05-05" }]);
-
-      await service.from("legajo_hijos").delete().eq("id", childId);
+        const { data: stored } = await service.from("legajo_hijos").select("nombre_completo, fecha_nacimiento").eq("legajo_id", legajoA);
+        expect(stored).toEqual([{ nombre_completo: "Hijo Propio (prueba)", fecha_nacimiento: "2018-05-05" }]);
+      } finally {
+        await service.from("legajo_hijos").delete().eq("id", childId);
+      }
     });
 
     it("cannot add a child to another empleado's legajo", async () => {
@@ -335,20 +336,23 @@ describe("legajos and legajo_hijos RLS", () => {
     it("cannot move own child to another empleado's legajo", async () => {
       const added = await addChild(service, legajoA, "Hijo a mover (prueba)");
       const childId = added.data?.[0]?.id as string;
-      expect(childId).toBeDefined();
+      try {
+        expect(childId).toBeDefined();
 
-      // F1-06B: no own child is reachable for update, so nothing moves.
-      const { data, error } = await empleadoA.client
-        .from("legajo_hijos")
-        .update({ legajo_id: legajoB })
-        .eq("id", childId)
-        .select();
-      expect(error).toBeNull();
-      expect(data).toEqual([]);
+        // F1-06B: no own child is reachable for update, so nothing moves.
+        const { data, error } = await empleadoA.client
+          .from("legajo_hijos")
+          .update({ legajo_id: legajoB })
+          .eq("id", childId)
+          .select();
+        expect(error).toBeNull();
+        expect(data).toEqual([]);
 
-      const stored = await service.from("legajo_hijos").select("legajo_id").eq("id", childId).single();
-      expect(stored.data?.legajo_id).toBe(legajoA);
-      await service.from("legajo_hijos").delete().eq("id", childId);
+        const stored = await service.from("legajo_hijos").select("legajo_id").eq("id", childId).single();
+        expect(stored.data?.legajo_id).toBe(legajoA);
+      } finally {
+        await service.from("legajo_hijos").delete().eq("id", childId);
+      }
     });
   });
 

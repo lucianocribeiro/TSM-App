@@ -203,25 +203,27 @@ describe("legajo_documentos and legajo-docs storage RLS", () => {
 
   describe("empleado own documents", () => {
     it("uploads to the own folder and creates the metadata row", async () => {
-      const path = newPath(empleadoA.id, "dni_frente");
-      const content = fakePdf("Empleado A dni_frente");
-      const uploaded = await upload(empleadoA.client, path, content);
-      expect(uploaded.error).toBeNull();
-      expect(await storedObject(path)).toBe(content.toString());
+      try {
+        const path = newPath(empleadoA.id, "dni_frente");
+        const content = fakePdf("Empleado A dni_frente");
+        const uploaded = await upload(empleadoA.client, path, content);
+        expect(uploaded.error).toBeNull();
+        expect(await storedObject(path)).toBe(content.toString());
 
-      const { data, error } = await empleadoA.client
-        .from("legajo_documentos")
-        .insert(metadata(legajoA, "dni_frente", path, empleadoA.id, content.length))
-        .select()
-        .single();
-      expect(error).toBeNull();
-      expect(data?.storage_path).toBe(path);
+        const { data, error } = await empleadoA.client
+          .from("legajo_documentos")
+          .insert(metadata(legajoA, "dni_frente", path, empleadoA.id, content.length))
+          .select()
+          .single();
+        expect(error).toBeNull();
+        expect(data?.storage_path).toBe(path);
 
-      const list = await bucket(empleadoA.client).list(`${empleadoA.id}/dni_frente`);
-      expect(list.error).toBeNull();
-      expect(list.data?.map((object) => object.name)).toContain(path.split("/")[2]);
-
-      await service.from("legajo_documentos").delete().eq("legajo_id", legajoA);
+        const list = await bucket(empleadoA.client).list(`${empleadoA.id}/dni_frente`);
+        expect(list.error).toBeNull();
+        expect(list.data?.map((object) => object.name)).toContain(path.split("/")[2]);
+      } finally {
+        await service.from("legajo_documentos").delete().eq("legajo_id", legajoA);
+      }
     });
 
     it("cannot upload to the own folder with an invalid path", async () => {
@@ -282,19 +284,21 @@ describe("legajo_documentos and legajo-docs storage RLS", () => {
     });
 
     it("allows only one pending document per type", async () => {
-      const first = newPath(empleadoA.id, "licencia_conducir");
-      const second = newPath(empleadoA.id, "licencia_conducir");
-      const insertFirst = await empleadoA.client
-        .from("legajo_documentos")
-        .insert(metadata(legajoA, "licencia_conducir", first, empleadoA.id, 10));
-      expect(insertFirst.error).toBeNull();
+      try {
+        const first = newPath(empleadoA.id, "licencia_conducir");
+        const second = newPath(empleadoA.id, "licencia_conducir");
+        const insertFirst = await empleadoA.client
+          .from("legajo_documentos")
+          .insert(metadata(legajoA, "licencia_conducir", first, empleadoA.id, 10));
+        expect(insertFirst.error).toBeNull();
 
-      const insertSecond = await empleadoA.client
-        .from("legajo_documentos")
-        .insert(metadata(legajoA, "licencia_conducir", second, empleadoA.id, 10));
-      expect(insertSecond.error?.code).toBe(UNIQUE_VIOLATION);
-
-      await service.from("legajo_documentos").delete().eq("legajo_id", legajoA);
+        const insertSecond = await empleadoA.client
+          .from("legajo_documentos")
+          .insert(metadata(legajoA, "licencia_conducir", second, empleadoA.id, 10));
+        expect(insertSecond.error?.code).toBe(UNIQUE_VIOLATION);
+      } finally {
+        await service.from("legajo_documentos").delete().eq("legajo_id", legajoA);
+      }
     });
   });
 
@@ -382,80 +386,88 @@ describe("legajo_documentos and legajo-docs storage RLS", () => {
     });
 
     it("cannot set uploaded_by to another user", async () => {
-      const path = newPath(empleadoA.id, "dni_dorso");
-      const insert = await empleadoA.client
-        .from("legajo_documentos")
-        .insert(metadata(legajoA, "dni_dorso", path, admin.id, 10));
-      expect(insert.error?.code).toBe(PERMISSION_DENIED);
+      try {
+        const path = newPath(empleadoA.id, "dni_dorso");
+        const insert = await empleadoA.client
+          .from("legajo_documentos")
+          .insert(metadata(legajoA, "dni_dorso", path, admin.id, 10));
+        expect(insert.error?.code).toBe(PERMISSION_DENIED);
 
-      const own = await empleadoA.client
-        .from("legajo_documentos")
-        .insert(metadata(legajoA, "dni_dorso", path, empleadoA.id, 10))
-        .select("id")
-        .single();
-      expect(own.error).toBeNull();
+        const own = await empleadoA.client
+          .from("legajo_documentos")
+          .insert(metadata(legajoA, "dni_dorso", path, empleadoA.id, 10))
+          .select("id")
+          .single();
+        expect(own.error).toBeNull();
 
-      // F1-06B: updates are Admin only, so the own row is not reachable.
-      const update = await empleadoA.client
-        .from("legajo_documentos")
-        .update({ uploaded_by: empleadoB.id })
-        .eq("id", own.data?.id ?? "")
-        .select();
-      expect(update.error).toBeNull();
-      expect(update.data).toEqual([]);
+        // F1-06B: updates are Admin only, so the own row is not reachable.
+        const update = await empleadoA.client
+          .from("legajo_documentos")
+          .update({ uploaded_by: empleadoB.id })
+          .eq("id", own.data?.id ?? "")
+          .select();
+        expect(update.error).toBeNull();
+        expect(update.data).toEqual([]);
 
-      const rows = await storedRows(legajoA);
-      expect(rows.map((row) => row.uploaded_by)).toEqual([empleadoA.id]);
-      await service.from("legajo_documentos").delete().eq("legajo_id", legajoA);
+        const rows = await storedRows(legajoA);
+        expect(rows.map((row) => row.uploaded_by)).toEqual([empleadoA.id]);
+      } finally {
+        await service.from("legajo_documentos").delete().eq("legajo_id", legajoA);
+      }
     });
 
     it("cannot move a metadata row to another legajo", async () => {
-      const own = await empleadoA.client
-        .from("legajo_documentos")
-        .insert(metadata(legajoA, "dni_dorso", newPath(empleadoA.id, "dni_dorso"), empleadoA.id, 10))
-        .select("id")
-        .single();
-      expect(own.error).toBeNull();
+      try {
+        const own = await empleadoA.client
+          .from("legajo_documentos")
+          .insert(metadata(legajoA, "dni_dorso", newPath(empleadoA.id, "dni_dorso"), empleadoA.id, 10))
+          .select("id")
+          .single();
+        expect(own.error).toBeNull();
 
-      const moved = await empleadoA.client
-        .from("legajo_documentos")
-        .update({ legajo_id: legajoB })
-        .eq("id", own.data?.id ?? "")
-        .select();
-      expect(moved.error?.code).toBe(PERMISSION_DENIED);
+        const moved = await empleadoA.client
+          .from("legajo_documentos")
+          .update({ legajo_id: legajoB })
+          .eq("id", own.data?.id ?? "")
+          .select();
+        expect(moved.error?.code).toBe(PERMISSION_DENIED);
 
-      // Nor with a path in B's folder (F1-06B: no own row is reachable for update).
-      const pathMoved = await empleadoA.client
-        .from("legajo_documentos")
-        .update({ storage_path: newPath(empleadoB.id, "dni_dorso") })
-        .eq("id", own.data?.id ?? "")
-        .select();
-      expect(pathMoved.error).toBeNull();
-      expect(pathMoved.data).toEqual([]);
+        // Nor with a path in B's folder (F1-06B: no own row is reachable for update).
+        const pathMoved = await empleadoA.client
+          .from("legajo_documentos")
+          .update({ storage_path: newPath(empleadoB.id, "dni_dorso") })
+          .eq("id", own.data?.id ?? "")
+          .select();
+        expect(pathMoved.error).toBeNull();
+        expect(pathMoved.data).toEqual([]);
 
-      expect(await storedRows(legajoA)).toHaveLength(1);
-      expect(await storedRows(legajoB)).toHaveLength(1);
-      await service.from("legajo_documentos").delete().eq("legajo_id", legajoA);
+        expect(await storedRows(legajoA)).toHaveLength(1);
+        expect(await storedRows(legajoB)).toHaveLength(1);
+      } finally {
+        await service.from("legajo_documentos").delete().eq("legajo_id", legajoA);
+      }
     });
   });
 
   describe("admin", () => {
     it("reads all metadata rows", async () => {
-      const ownA = await service
-        .from("legajo_documentos")
-        .insert(metadata(legajoA, "dni_frente", newPath(empleadoA.id, "dni_frente"), empleadoA.id, 10))
-        .select("id")
-        .single();
-      expect(ownA.error).toBeNull();
+      try {
+        const ownA = await service
+          .from("legajo_documentos")
+          .insert(metadata(legajoA, "dni_frente", newPath(empleadoA.id, "dni_frente"), empleadoA.id, 10))
+          .select("id")
+          .single();
+        expect(ownA.error).toBeNull();
 
-      const { data, error } = await admin.client
-        .from("legajo_documentos")
-        .select("id, legajo_id")
-        .in("legajo_id", [legajoA, legajoB]);
-      expect(error).toBeNull();
-      expect(data?.map((row) => row.legajo_id).sort()).toEqual([legajoA, legajoB].sort());
-
-      await service.from("legajo_documentos").delete().eq("legajo_id", legajoA);
+        const { data, error } = await admin.client
+          .from("legajo_documentos")
+          .select("id, legajo_id")
+          .in("legajo_id", [legajoA, legajoB]);
+        expect(error).toBeNull();
+        expect(data?.map((row) => row.legajo_id).sort()).toEqual([legajoA, legajoB].sort());
+      } finally {
+        await service.from("legajo_documentos").delete().eq("legajo_id", legajoA);
+      }
     });
 
     it("uploads, downloads, replaces and deletes for any employee", async () => {
@@ -571,41 +583,46 @@ describe("legajo_documentos and legajo-docs storage RLS", () => {
 
     it.each(DECIDED)("an Empleado cannot overwrite, move or delete the object of an own %s document", async (estado) => {
       const { path, content } = await documentoEnEstado(estado);
+      try {
+        const overwrite = await bucket(empleadoA.client).update(path, fakePdf("A overwrites"), {
+          contentType: "application/pdf",
+        });
+        expect(overwrite.error).not.toBeNull();
 
-      const overwrite = await bucket(empleadoA.client).update(path, fakePdf("A overwrites"), {
-        contentType: "application/pdf",
-      });
-      expect(overwrite.error).not.toBeNull();
+        const moved = await bucket(empleadoA.client).move(path, newPath(empleadoA.id, "licencia_conducir"));
+        expect(moved.error).not.toBeNull();
 
-      const moved = await bucket(empleadoA.client).move(path, newPath(empleadoA.id, "licencia_conducir"));
-      expect(moved.error).not.toBeNull();
+        const removed = await bucket(empleadoA.client).remove([path]);
+        expect(removed.data ?? []).toEqual([]);
 
-      const removed = await bucket(empleadoA.client).remove([path]);
-      expect(removed.data ?? []).toEqual([]);
-
-      expect(await storedObject(path)).toBe(content.toString());
-      await cleanUp(path);
+        expect(await storedObject(path)).toBe(content.toString());
+      } finally {
+        await cleanUp(path);
+      }
     });
 
     it("an Empleado can overwrite and delete the object of an own pending document", async () => {
       const path = newPath(empleadoA.id, "licencia_conducir");
-      expect((await upload(empleadoA.client, path, fakePdf("A pending v1"))).error).toBeNull();
-      const row = await empleadoA.client
-        .from("legajo_documentos")
-        .insert(metadata(legajoA, "licencia_conducir", path, empleadoA.id, 10))
-        .select("estado")
-        .single();
-      expect(row.data?.estado).toBe("pendiente");
+      try {
+        expect((await upload(empleadoA.client, path, fakePdf("A pending v1"))).error).toBeNull();
+        const row = await empleadoA.client
+          .from("legajo_documentos")
+          .insert(metadata(legajoA, "licencia_conducir", path, empleadoA.id, 10))
+          .select("estado")
+          .single();
+        expect(row.data?.estado).toBe("pendiente");
 
-      const v2 = fakePdf("A pending v2");
-      const overwrite = await bucket(empleadoA.client).update(path, v2, { contentType: "application/pdf" });
-      expect(overwrite.error).toBeNull();
-      expect(await storedObject(path)).toBe(v2.toString());
+        const v2 = fakePdf("A pending v2");
+        const overwrite = await bucket(empleadoA.client).update(path, v2, { contentType: "application/pdf" });
+        expect(overwrite.error).toBeNull();
+        expect(await storedObject(path)).toBe(v2.toString());
 
-      const removed = await bucket(empleadoA.client).remove([path]);
-      expect(removed.data?.map((object) => object.name)).toEqual([path]);
-      expect(await storedObject(path)).toBeNull();
-      await cleanUp(path);
+        const removed = await bucket(empleadoA.client).remove([path]);
+        expect(removed.data?.map((object) => object.name)).toEqual([path]);
+        expect(await storedObject(path)).toBeNull();
+      } finally {
+        await cleanUp(path);
+      }
     });
 
     it("an Empleado can overwrite and delete an orphan object in the own folder", async () => {
@@ -641,16 +658,18 @@ describe("legajo_documentos and legajo-docs storage RLS", () => {
       "an Admin can overwrite and delete the object of any %s document",
       async (estado) => {
         const { path } = await documentoEnEstado(estado);
+        try {
+          const v2 = fakePdf(`Admin overwrites ${estado}`);
+          const overwrite = await bucket(admin.client).update(path, v2, { contentType: "application/pdf" });
+          expect(overwrite.error).toBeNull();
+          expect(await storedObject(path)).toBe(v2.toString());
 
-        const v2 = fakePdf(`Admin overwrites ${estado}`);
-        const overwrite = await bucket(admin.client).update(path, v2, { contentType: "application/pdf" });
-        expect(overwrite.error).toBeNull();
-        expect(await storedObject(path)).toBe(v2.toString());
-
-        const removed = await bucket(admin.client).remove([path]);
-        expect(removed.data?.map((object) => object.name)).toEqual([path]);
-        expect(await storedObject(path)).toBeNull();
-        await cleanUp(path);
+          const removed = await bucket(admin.client).remove([path]);
+          expect(removed.data?.map((object) => object.name)).toEqual([path]);
+          expect(await storedObject(path)).toBeNull();
+        } finally {
+          await cleanUp(path);
+        }
       },
     );
   });

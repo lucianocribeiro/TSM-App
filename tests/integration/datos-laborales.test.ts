@@ -168,35 +168,43 @@ describe("datos laborales (CR-2)", () => {
     });
 
     it("refuses a Puesto of another Área, and an Área that leaves the Puesto behind", async () => {
-      await rechazo({ puesto_id: await itemId(service, "puesto", "Depósito", "Logística") }, FOREIGN_KEY);
-      await rechazo({ area_id: await itemId(service, "area", "Logística") }, FOREIGN_KEY);
-      // Both changed together is fine.
-      const cambio = {
-        area_id: await itemId(service, "area", "Logística"),
-        puesto_id: await itemId(service, "puesto", "Depósito", "Logística"),
-      };
-      const { error } = await admin.client.from("legajos_laborales").update(cambio).eq("legajo_id", legajo);
-      expect(error).toBeNull();
-      await escribirLaboral(service, legajo, { area_id: completo.area_id, puesto_id: completo.puesto_id });
+      try {
+        await rechazo({ puesto_id: await itemId(service, "puesto", "Depósito", "Logística") }, FOREIGN_KEY);
+        await rechazo({ area_id: await itemId(service, "area", "Logística") }, FOREIGN_KEY);
+        // Both changed together is fine.
+        const cambio = {
+          area_id: await itemId(service, "area", "Logística"),
+          puesto_id: await itemId(service, "puesto", "Depósito", "Logística"),
+        };
+        const { error } = await admin.client.from("legajos_laborales").update(cambio).eq("legajo_id", legajo);
+        expect(error).toBeNull();
+      } finally {
+        await escribirLaboral(service, legajo, { area_id: completo.area_id, puesto_id: completo.puesto_id });
+      }
     });
 
     it("an item a legajo uses cannot be deleted (PostgREST and the Configuración action); once unused, it can", async () => {
-      const tarea = await nuevoItem("tarea", "En uso");
-      await escribirLaboral(service, legajoOtro, { tarea_id: tarea.id });
+      const tareaPrevia = (await laboralDe(service, legajoOtro)).tarea_id;
+      try {
+        const tarea = await nuevoItem("tarea", "En uso");
+        await escribirLaboral(service, legajoOtro, { tarea_id: tarea.id });
 
-      const directo = await admin.client.from("catalogo_items").delete().eq("id", tarea.id).select("id");
-      expect(directo.error?.code).toBe(FOREIGN_KEY);
-      session.client = admin.client;
-      session.user = { id: admin.id, email: admin.email, role: "admin", cuenta: ACTIVA };
-      expect(await configuracion.eliminarItem({ id: tarea.id, version: tarea.version })).toEqual({
-        ok: false,
-        error: copy.configuracion.errors.enUso,
-      });
-      expect((await service.from("catalogo_items").select("id").eq("id", tarea.id)).data).toHaveLength(1);
+        const directo = await admin.client.from("catalogo_items").delete().eq("id", tarea.id).select("id");
+        expect(directo.error?.code).toBe(FOREIGN_KEY);
+        session.client = admin.client;
+        session.user = { id: admin.id, email: admin.email, role: "admin", cuenta: ACTIVA };
+        expect(await configuracion.eliminarItem({ id: tarea.id, version: tarea.version })).toEqual({
+          ok: false,
+          error: copy.configuracion.errors.enUso,
+        });
+        expect((await service.from("catalogo_items").select("id").eq("id", tarea.id)).data).toHaveLength(1);
 
-      await escribirLaboral(service, legajoOtro, { tarea_id: null });
-      expect(await configuracion.eliminarItem({ id: tarea.id, version: tarea.version })).toEqual({ ok: true });
-      expect((await service.from("catalogo_items").select("id").eq("id", tarea.id)).data).toEqual([]);
+        await escribirLaboral(service, legajoOtro, { tarea_id: null });
+        expect(await configuracion.eliminarItem({ id: tarea.id, version: tarea.version })).toEqual({ ok: true });
+        expect((await service.from("catalogo_items").select("id").eq("id", tarea.id)).data).toEqual([]);
+      } finally {
+        await escribirLaboral(service, legajoOtro, { tarea_id: tareaPrevia });
+      }
     });
   });
 
@@ -235,46 +243,52 @@ describe("datos laborales (CR-2)", () => {
     });
 
     it("on a complete row, clearing a required field is refused (Convenio too, CR-5); an optional one may be cleared", async () => {
-      const antes = await laboralDe(service, legajo);
-      for (const campo of ["numero_legajo", "area_id", "puesto_id", "fecha_ingreso", "estado_laboral", "sucursal_id", "convenio_id"] as const) {
-        const { error } = await admin.client.from("legajos_laborales").update({ [campo]: null } as LaboralUpdate).eq("legajo_id", legajo);
-        expect(error?.hint, campo).toBe("laborales_incompletos");
+      try {
+        const antes = await laboralDe(service, legajo);
+        for (const campo of ["numero_legajo", "area_id", "puesto_id", "fecha_ingreso", "estado_laboral", "sucursal_id", "convenio_id"] as const) {
+          const { error } = await admin.client.from("legajos_laborales").update({ [campo]: null } as LaboralUpdate).eq("legajo_id", legajo);
+          expect(error?.hint, campo).toBe("laborales_incompletos");
+        }
+        expect(await laboralDe(service, legajo)).toEqual(antes);
+        const opcional = await admin.client
+          .from("legajos_laborales")
+          .update({ tarea_id: null, categoria_id: null })
+          .eq("legajo_id", legajo)
+          .select("tarea_id, categoria_id");
+        expect(opcional.error).toBeNull();
+        expect(opcional.data).toEqual([{ tarea_id: null, categoria_id: null }]);
+      } finally {
+        await escribirLaboral(service, legajo, { tarea_id: completo.tarea_id, categoria_id: completo.categoria_id });
       }
-      expect(await laboralDe(service, legajo)).toEqual(antes);
-      const opcional = await admin.client
-        .from("legajos_laborales")
-        .update({ tarea_id: null, categoria_id: null })
-        .eq("legajo_id", legajo)
-        .select("tarea_id, categoria_id");
-      expect(opcional.error).toBeNull();
-      expect(opcional.data).toEqual([{ tarea_id: null, categoria_id: null }]);
-      await escribirLaboral(service, legajo, { tarea_id: completo.tarea_id, categoria_id: completo.categoria_id });
     });
   });
 
   // -------------------------------------------------------------------------
   describe("active items", () => {
     it("an inactive item cannot be newly chosen; a legajo that has it keeps it through other changes", async () => {
-      const sucursal = await nuevoItem("sucursal", "Cerrada");
-      await escribirLaboral(service, legajoOtro, { sucursal_id: sucursal.id });
-      await desactivar(sucursal.id);
+      try {
+        const sucursal = await nuevoItem("sucursal", "Cerrada");
+        await escribirLaboral(service, legajoOtro, { sucursal_id: sucursal.id });
+        await desactivar(sucursal.id);
 
-      // Kept: another field changes, the inactive Sucursal stays.
-      const otroCambio = await admin.client
-        .from("legajos_laborales")
-        .update({ numero_legajo: `K-${randomUUID().slice(0, 8)}` })
-        .eq("legajo_id", legajoOtro)
-        .select("sucursal_id");
-      expect(otroCambio.error).toBeNull();
-      expect(otroCambio.data).toEqual([{ sucursal_id: sucursal.id }]);
+        // Kept: another field changes, the inactive Sucursal stays.
+        const otroCambio = await admin.client
+          .from("legajos_laborales")
+          .update({ numero_legajo: `K-${randomUUID().slice(0, 8)}` })
+          .eq("legajo_id", legajoOtro)
+          .select("sucursal_id");
+        expect(otroCambio.error).toBeNull();
+        expect(otroCambio.data).toEqual([{ sucursal_id: sucursal.id }]);
 
-      // Newly chosen elsewhere: refused.
-      const antes = await laboralDe(service, legajo);
-      const nuevo = await admin.client.from("legajos_laborales").update({ sucursal_id: sucursal.id }).eq("legajo_id", legajo).select();
-      expect(nuevo.error?.code).toBe(CHECK_VIOLATION);
-      expect(nuevo.error?.hint).toBe("item_inactivo");
-      expect(await laboralDe(service, legajo)).toEqual(antes);
-      await escribirLaboral(service, legajoOtro, { sucursal_id: completo.sucursal_id });
+        // Newly chosen elsewhere: refused.
+        const antes = await laboralDe(service, legajo);
+        const nuevo = await admin.client.from("legajos_laborales").update({ sucursal_id: sucursal.id }).eq("legajo_id", legajo).select();
+        expect(nuevo.error?.code).toBe(CHECK_VIOLATION);
+        expect(nuevo.error?.hint).toBe("item_inactivo");
+        expect(await laboralDe(service, legajo)).toEqual(antes);
+      } finally {
+        await escribirLaboral(service, legajoOtro, { sucursal_id: completo.sucursal_id });
+      }
     });
 
     it("a Puesto of an inactive Área cannot be newly chosen", async () => {

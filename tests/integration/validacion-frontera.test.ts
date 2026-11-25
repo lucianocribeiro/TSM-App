@@ -148,25 +148,28 @@ describe("validation at the server boundary (GAP-07)", () => {
       });
 
       it("the boundary value is accepted, as a request and as a direct edit", async () => {
-        as(empleado, "empleado");
-        expect(await miLegajo.enviarSolicitud({ grupo: caso.grupo, valores: { ...caso.base, [caso.campo]: caso.valido } })).toEqual({
-          ok: true,
-        });
-        const { data: items } = await service
-          .from("solicitudes_cambio_items")
-          .select("campo, valor_propuesto, solicitudes_cambio!inner(legajo_id)")
-          .eq("solicitudes_cambio.legajo_id", legajoId);
-        expect(items?.map((item) => [item.campo, item.valor_propuesto])).toEqual([[caso.campo, caso.valido]]);
+        try {
+          as(empleado, "empleado");
+          expect(await miLegajo.enviarSolicitud({ grupo: caso.grupo, valores: { ...caso.base, [caso.campo]: caso.valido } })).toEqual({
+            ok: true,
+          });
+          const { data: items } = await service
+            .from("solicitudes_cambio_items")
+            .select("campo, valor_propuesto, solicitudes_cambio!inner(legajo_id)")
+            .eq("solicitudes_cambio.legajo_id", legajoId);
+          expect(items?.map((item) => [item.campo, item.valor_propuesto])).toEqual([[caso.campo, caso.valido]]);
 
-        // The request is resolved first (the Admin edit is locked meanwhile).
-        await service.from("solicitudes_cambio").delete().eq("legajo_id", legajoId);
-        as(admin, "admin");
-        expect(
-          await legajos.actualizarGrupoLegajo({ profileId: empleado.id, grupo: caso.grupo, valores: { ...caso.base, [caso.campo]: caso.valido } }),
-        ).toEqual({ ok: true });
-        expect((await legajo())[caso.campo]).toBe(caso.valido);
-        // Back to the base value for the next case.
-        await service.from("legajos").update({ [caso.campo]: caso.base[caso.campo as keyof typeof caso.base] }).eq("id", legajoId);
+          // The request is resolved first (the Admin edit is locked meanwhile).
+          await service.from("solicitudes_cambio").delete().eq("legajo_id", legajoId);
+          as(admin, "admin");
+          expect(
+            await legajos.actualizarGrupoLegajo({ profileId: empleado.id, grupo: caso.grupo, valores: { ...caso.base, [caso.campo]: caso.valido } }),
+          ).toEqual({ ok: true });
+          expect((await legajo())[caso.campo]).toBe(caso.valido);
+        } finally {
+          // Back to the base value for the next case.
+          await service.from("legajos").update({ [caso.campo]: caso.base[caso.campo as keyof typeof caso.base] }).eq("id", legajoId);
+        }
       });
     });
   }
