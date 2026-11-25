@@ -264,8 +264,10 @@ describe("pure helpers", () => {
     expect(medidasAceptables(null)).toBe(false);
   });
 
-  it("names the download Recibo-MM-AAAA.pdf", () => {
-    expect(nombreDescarga({ anio: 2026, mes: 3 })).toBe("Recibo-03-2026.pdf");
+  it("names the download Recibo-MM-AAAA.pdf, and Recibo-Aguinaldo-MM-AAAA.pdf (CR-7)", () => {
+    expect(nombreDescarga({ anio: 2026, mes: 3, tipo: "sueldo" })).toBe("Recibo-03-2026.pdf");
+    expect(nombreDescarga({ anio: 2026, mes: 6, tipo: "aguinaldo" })).toBe("Recibo-Aguinaldo-06-2026.pdf");
+    expect(nombreDescarga({ anio: 2026, mes: 12, tipo: "sueldo" })).toBe("Recibo-12-2026.pdf");
   });
 
   it("maps every recibo_firmar hint; a missing and a foreign receipt read the same", () => {

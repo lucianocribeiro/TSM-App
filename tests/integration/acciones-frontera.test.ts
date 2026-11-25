@@ -438,14 +438,14 @@ const CASOS: Record<string, Caso> = {
   [`${R}prepararSubidaRecibo`]: {
     clase: "admin",
     rechazo: noAutorizado,
-    llamar: (x) => recibos.prepararSubidaRecibo({ periodoId: periodoFrontera, empleadoId: x.victima.id, tamano: 1024, tipo: "application/pdf" }),
+    llamar: (x) => recibos.prepararSubidaRecibo({ periodoId: periodoFrontera, empleadoId: x.victima.id, tipo: "sueldo", tamano: 1024, tipoArchivo: "application/pdf" }),
     // The Admin's own account gets no receipt (decision 1).
     ajeno: {
-      llamar: (x) => recibos.prepararSubidaRecibo({ periodoId: periodoFrontera, empleadoId: x.propio.id, tamano: 1024, tipo: "application/pdf" }),
+      llamar: (x) => recibos.prepararSubidaRecibo({ periodoId: periodoFrontera, empleadoId: x.propio.id, tipo: "sueldo", tamano: 1024, tipoArchivo: "application/pdf" }),
       esperado: fallo(recErrors.empleadoNoElegible),
     },
     invalido: {
-      llamar: (x) => recibos.prepararSubidaRecibo({ periodoId: "x", empleadoId: x.victima.id, tamano: 1024, tipo: "application/pdf" }),
+      llamar: (x) => recibos.prepararSubidaRecibo({ periodoId: "x", empleadoId: x.victima.id, tipo: "sueldo", tamano: 1024, tipoArchivo: "application/pdf" }),
       esperado: fallo(recErrors.subidaFallo),
     },
     despues: recibosSinCambios,
@@ -453,15 +453,15 @@ const CASOS: Record<string, Caso> = {
   [`${R}registrarRecibo`]: {
     clase: "admin",
     rechazo: noAutorizado,
-    llamar: (x) => recibos.registrarRecibo({ periodoId: periodoFrontera, empleadoId: x.victima.id, path: rutaFrontera(x.victima.id) }),
+    llamar: (x) => recibos.registrarRecibo({ periodoId: periodoFrontera, empleadoId: x.victima.id, tipo: "sueldo", path: rutaFrontera(x.victima.id) }),
     // Another employee's path for this employee: refused before any read of the object.
     ajeno: {
-      llamar: (x) => recibos.registrarRecibo({ periodoId: periodoFrontera, empleadoId: x.victima.id, path: rutaFrontera(x.tercero) }),
+      llamar: (x) => recibos.registrarRecibo({ periodoId: periodoFrontera, empleadoId: x.victima.id, tipo: "sueldo", path: rutaFrontera(x.tercero) }),
       esperado: fallo(recErrors.registroFallo),
     },
     invalido: {
       llamar: (x) =>
-        recibos.registrarRecibo({ periodoId: periodoFrontera, empleadoId: x.victima.id, path: rutaFrontera(x.victima.id), confirmarDni: "otro" }),
+        recibos.registrarRecibo({ periodoId: periodoFrontera, empleadoId: x.victima.id, tipo: "sueldo", path: rutaFrontera(x.victima.id), confirmarDni: "otro" }),
       esperado: fallo(recErrors.registroFallo),
     },
     despues: recibosSinCambios,

@@ -18,14 +18,20 @@ const UNIQUE_VIOLATION = "23505";
 
 // A period in a month no other test uses: random (anio, mes), again on a
 // clash with the unique key.
-export async function nuevoPeriodo(service: TypedClient, creadoPor: string, estado: PeriodoEstado = "borrador") {
+// meses: the months to choose from (CR-7: June and December take an aguinaldo).
+export async function nuevoPeriodo(
+  service: TypedClient,
+  creadoPor: string,
+  estado: PeriodoEstado = "borrador",
+  meses: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+) {
   const ahora = new Date().toISOString();
   for (let intento = 0; intento < 50; intento++) {
     const { data, error } = await service
       .from("recibo_periodos")
       .insert({
         anio: randomInt(2000, 2101),
-        mes: randomInt(1, 13),
+        mes: meses[randomInt(0, meses.length)],
         estado,
         created_by: creadoPor,
         publicado_at: estado === "borrador" ? null : ahora,
@@ -56,12 +62,19 @@ export async function ponerEstadoPeriodo(service: TypedClient, periodoId: string
   if (error) throw new Error(`period state failed: ${error.message}`);
 }
 
-export async function nuevoRecibo(service: TypedClient, periodoId: string, empleadoId: string, cargadoPor: string) {
+export async function nuevoRecibo(
+  service: TypedClient,
+  periodoId: string,
+  empleadoId: string,
+  cargadoPor: string,
+  tipo: "sueldo" | "aguinaldo" = "sueldo",
+) {
   const { data, error } = await service
     .from("recibos")
     .insert({
       periodo_id: periodoId,
       empleado_id: empleadoId,
+      tipo,
       archivo_path: `${empleadoId}/${periodoId}/${randomUUID()}.pdf`,
       archivo_bytes: 1024,
       cargado_por: cargadoPor,

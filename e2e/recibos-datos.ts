@@ -9,15 +9,24 @@ import { localServiceClient } from "./service";
 export const RECIBOS_BUCKET = "recibos";
 export const FIRMAS_BUCKET = "firmas";
 
+// CR-7: June and December periods take an aguinaldo slot too. Tests that are
+// not about it use the other months, so each row has exactly one receipt.
+export const MESES_SIN_AGUINALDO = [1, 2, 3, 4, 5, 7, 8, 9, 10, 11] as const;
+export const MESES_AGUINALDO = [6, 12] as const;
+export const mesAleatorio = (meses: readonly number[] = MESES_SIN_AGUINALDO) => meses[randomInt(0, meses.length)];
+
 // A published period in a month no other test uses.
-export async function periodoPublicado(adminId: string): Promise<{ id: string; anio: number; mes: number }> {
+export async function periodoPublicado(
+  adminId: string,
+  meses: readonly number[] = MESES_SIN_AGUINALDO,
+): Promise<{ id: string; anio: number; mes: number }> {
   const service = localServiceClient();
   for (let intento = 0; intento < 50; intento++) {
     const { data } = await service
       .from("recibo_periodos")
       .insert({
         anio: randomInt(2030, 2100),
-        mes: randomInt(1, 13),
+        mes: mesAleatorio(meses),
         estado: "publicado",
         created_by: adminId,
         publicado_at: new Date().toISOString(),
@@ -34,8 +43,13 @@ export async function reciboPublicado(empleadoId: string, adminId: string) {
   return reciboEnPeriodo(await periodoPublicado(adminId), empleadoId, adminId);
 }
 
-// A pending receipt with a real PDF in a given period.
-export async function reciboEnPeriodo(periodo: { id: string; anio: number; mes: number }, empleadoId: string, adminId: string) {
+// A pending receipt with a real PDF in a given period (sueldo unless asked).
+export async function reciboEnPeriodo(
+  periodo: { id: string; anio: number; mes: number },
+  empleadoId: string,
+  adminId: string,
+  tipo: "sueldo" | "aguinaldo" = "sueldo",
+) {
   const service = localServiceClient();
   const path = `${empleadoId}/${periodo.id}/${randomUUID()}.pdf`;
   const subida = await service.storage
@@ -44,7 +58,7 @@ export async function reciboEnPeriodo(periodo: { id: string; anio: number; mes: 
   if (subida.error) throw new Error(`receipt upload failed: ${subida.error.message}`);
   const { data, error } = await service
     .from("recibos")
-    .insert({ periodo_id: periodo.id, empleado_id: empleadoId, archivo_path: path, archivo_bytes: 900, cargado_por: adminId })
+    .insert({ periodo_id: periodo.id, empleado_id: empleadoId, tipo, archivo_path: path, archivo_bytes: 900, cargado_por: adminId })
     .select("id")
     .single();
   if (error || !data) throw new Error(`receipt setup failed: ${error?.message}`);

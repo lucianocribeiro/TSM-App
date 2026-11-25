@@ -47,9 +47,9 @@ async function existe(path: string): Promise<boolean> {
 }
 
 // Prepare and upload as the browser does; returns the path.
-async function subir(periodoId: string, cuerpo: Buffer, empleadoId = empleado.id): Promise<string> {
+async function subir(periodoId: string, cuerpo: Buffer, empleadoId = empleado.id, tipo: "sueldo" | "aguinaldo" = "sueldo"): Promise<string> {
   session.client = admin.client;
-  const preparada = await acciones.prepararSubidaRecibo({ periodoId, empleadoId, tamano: cuerpo.byteLength, tipo: "application/pdf" });
+  const preparada = await acciones.prepararSubidaRecibo({ periodoId, empleadoId, tipo, tamano: cuerpo.byteLength, tipoArchivo: "application/pdf" });
   if (!preparada.ok || !preparada.data) throw new Error(`prepare failed: ${JSON.stringify(preparada)}`);
   const { bucket, path, token } = preparada.data;
   const { error } = await anonClient().storage.from(bucket).uploadToSignedUrl(path, token, cuerpo, { contentType: "application/pdf" });
@@ -59,7 +59,7 @@ async function subir(periodoId: string, cuerpo: Buffer, empleadoId = empleado.id
 
 const registrar = (periodoId: string, path: string, extra: Record<string, unknown> = {}) => {
   session.client = admin.client;
-  return acciones.registrarRecibo({ periodoId, empleadoId: empleado.id, path, ...extra });
+  return acciones.registrarRecibo({ periodoId, empleadoId: empleado.id, tipo: "sueldo", path, ...extra });
 };
 
 async function filaDe(periodoId: string) {
@@ -161,7 +161,7 @@ describe("registrarRecibo", () => {
     const p = await nuevoPeriodo(service, admin.id, "borrador");
     const path = await subir(p.id, reciboCon(DNI));
     session.client = empleado.client;
-    expect(await acciones.registrarRecibo({ periodoId: p.id, empleadoId: empleado.id, path })).toEqual({
+    expect(await acciones.registrarRecibo({ periodoId: p.id, empleadoId: empleado.id, tipo: "sueldo", path })).toEqual({
       ok: false,
       error: copy.cuentas.errors.noAutorizado,
     });
@@ -193,12 +193,12 @@ describe("prepararSubidaRecibo and obtenerUrlReciboAdmin", () => {
   it("refuses a closed period and a non-eligible account, and gives the Admin a link to the current file", async () => {
     const cerrado = await nuevoPeriodo(service, admin.id, "cerrado");
     session.client = admin.client;
-    expect(await acciones.prepararSubidaRecibo({ periodoId: cerrado.id, empleadoId: empleado.id, tamano: 100, tipo: "application/pdf" })).toEqual({
+    expect(await acciones.prepararSubidaRecibo({ periodoId: cerrado.id, empleadoId: empleado.id, tipo: "sueldo", tamano: 100, tipoArchivo: "application/pdf" })).toEqual({
       ok: false,
       error: e.periodoCerrado,
     });
     const p = await nuevoPeriodo(service, admin.id, "borrador");
-    expect(await acciones.prepararSubidaRecibo({ periodoId: p.id, empleadoId: admin.id, tamano: 100, tipo: "application/pdf" })).toEqual({
+    expect(await acciones.prepararSubidaRecibo({ periodoId: p.id, empleadoId: admin.id, tipo: "sueldo", tamano: 100, tipoArchivo: "application/pdf" })).toEqual({
       ok: false,
       error: e.empleadoNoElegible,
     });

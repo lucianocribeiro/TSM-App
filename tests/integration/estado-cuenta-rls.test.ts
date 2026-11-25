@@ -298,6 +298,7 @@ describe("account state at the database (GAP-01)", () => {
           c.rpc("recibo_registrar", {
             p_periodo_id: randomUUID(),
             p_empleado_id: x.victima.id,
+            p_tipo: "sueldo",
             p_archivo_path: `${x.victima.id}/${randomUUID()}/${randomUUID()}.pdf`,
             p_archivo_bytes: 10,
             p_reemplazar: true,

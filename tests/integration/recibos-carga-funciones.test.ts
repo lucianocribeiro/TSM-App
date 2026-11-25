@@ -142,6 +142,7 @@ describe("recibo_registrar", () => {
     c.rpc("recibo_registrar", {
       p_periodo_id: periodoId,
       p_empleado_id: empleadoId,
+      p_tipo: "sueldo",
       p_archivo_path: opciones.path ?? rutaRecibo(empleadoId, periodoId),
       p_archivo_bytes: opciones.bytes ?? 2048,
       p_reemplazar: opciones.reemplazar ?? false,
