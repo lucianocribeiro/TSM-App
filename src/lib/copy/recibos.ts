@@ -68,6 +68,9 @@ export type CopyRecibos = {
     aceptar: string;
     rechazar: string;
     reemplazo: { title: string; body: string; firmado: string; confirmar: string };
+    // CR-6: shown after a registration whose file has no "Firma Empleado"
+    // spot (or whose text could not be read). {nombre}.
+    sinLugarFirma: { title: string; body: string; entendido: string };
   };
   // The two views of /recibos (F2-06, decision 5).
   vistas: { label: string; carga: string; estado: string };
@@ -274,6 +277,11 @@ export const copyRecibos: CopyRecibos = {
       body: "{nombre} ya tiene un recibo en {periodo}. Si continuás, se reemplaza y el anterior queda en el historial.",
       firmado: "Ese recibo ya está firmado: {nombre} va a tener que firmar el nuevo.",
       confirmar: "Reemplazar",
+    },
+    sinLugarFirma: {
+      title: "Sin lugar de firma",
+      body: "No encontramos el lugar de firma («Firma Empleado») en el recibo de {nombre}. Si se firma así, la firma va a quedar abajo a la derecha de la última página. Podés reemplazar el archivo si hace falta.",
+      entendido: "Entendido",
     },
   },
   vistas: { label: "Vistas de recibos", carga: "Carga", estado: "Estado de firmas" },

@@ -4,7 +4,9 @@
 // out of Mi Legajo and the shared modules).
 //
 // After the file is in storage, the server answers one of:
-// - registrado: the receipt is saved;
+// - registrado: the receipt is saved, with whether its "Firma Empleado"
+//   spot was found (CR-6: when not, the screen tells the Admin where the
+//   signature will go, after any dialog below);
 // - confirmar_dni: the DNI check failed or was impossible; the Admin
 //   chooses Aceptar (call again confirming that motivo) or Rechazar
 //   (discard the file);
@@ -23,22 +25,26 @@ export const MOTIVOS_DNI = ["dni_no_encontrado", "no_verificable", "sin_dni"] as
 // Why the DNI could not be verified (F2-07 wrapper reasons).
 export type DetalleNoVerificable = "sin_texto" | "ilegible" | "demasiado_grande" | "tiempo_agotado";
 
+// The signature spot check of a registered receipt (CR-6): found (with how
+// many spots), not found, or the text could not be read.
+export type LugarFirmaRegistro = "encontrado" | "no_encontrado" | "no_verificable";
+
 export type ResultadoRegistro =
-  | { estado: "registrado"; reciboId: string }
+  | { estado: "registrado"; reciboId: string; lugarFirma: LugarFirmaRegistro; lugares?: number }
   | { estado: "confirmar_dni"; motivo: MotivoDni; detalle?: DetalleNoVerificable }
   | { estado: "confirmar_reemplazo"; firmado: boolean };
 
 export type Confirmaciones = { confirmarDni?: MotivoDni; confirmarReemplazo?: true };
 
 export type Paso =
-  | { tipo: "listo"; reciboId: string }
+  | { tipo: "listo"; reciboId: string; avisoLugarFirma: boolean }
   | { tipo: "dialogo_dni"; motivo: MotivoDni; detalle?: DetalleNoVerificable }
   | { tipo: "dialogo_reemplazo"; firmado: boolean };
 
 export function pasoSiguiente(resultado: ResultadoRegistro): Paso {
   switch (resultado.estado) {
     case "registrado":
-      return { tipo: "listo", reciboId: resultado.reciboId };
+      return { tipo: "listo", reciboId: resultado.reciboId, avisoLugarFirma: resultado.lugarFirma !== "encontrado" };
     case "confirmar_dni":
       return { tipo: "dialogo_dni", motivo: resultado.motivo, ...(resultado.detalle ? { detalle: resultado.detalle } : {}) };
     case "confirmar_reemplazo":
