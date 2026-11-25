@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   barrer: vi.fn(),
   urlSubidaFirma: vi.fn(),
   estampar: vi.fn(),
+  lugares: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -33,6 +34,7 @@ vi.mock("./pdf-firma", () => ({
   EstampaError: class extends Error {},
   estamparFirma: (...a: unknown[]) => mocks.estampar(...a),
 }));
+vi.mock("./pdf-texto", () => ({ ubicarLugaresFirma: (...a: unknown[]) => mocks.lugares(...a) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 
 const { firmar, medidasAceptables, medidasPng, mensajeDeFirmar, nombreDescarga, nombreParaEstampa, prepararFirma, registrarFirma } =
@@ -100,10 +102,35 @@ beforeEach(() => {
   mocks.eliminarFirma.mockResolvedValue(true);
   mocks.barrer.mockResolvedValue({ ok: true, eliminados: 0 });
   mocks.estampar.mockResolvedValue(new Uint8Array([1, 2, 3]));
+  mocks.lugares.mockResolvedValue({ estado: "no_encontrado" });
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
 describe("firmar", () => {
+  it("finds the Firma Empleado spots on the downloaded receipt and passes them to the stamp (CR-6)", async () => {
+    const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 9]);
+    mocks.descargarRecibo.mockResolvedValue({ ok: true, bytes: pdf, mimeType: "application/pdf" });
+    const lugares = { estado: "encontrado", lugares: [{ pagina: 1, etiqueta: { x: 1, y: 2, ancho: 3, alto: 4 }, linea: null }] };
+    mocks.lugares.mockResolvedValue(lugares);
+    const { client } = cliente(tablasFirmar());
+    expect(await firmar(client, YO, { reciboId: RECIBO }, () => AHORA)).toMatchObject({ ok: true, data: { estado: "firmado" } });
+    expect(mocks.lugares.mock.calls).toEqual([[pdf]]);
+    const [bytes, , datos, pasados] = mocks.estampar.mock.calls[0];
+    expect(bytes).toBe(pdf);
+    expect(datos).toEqual({ nombre: "Ana Prueba", firmadoEn: AHORA });
+    expect(pasados).toBe(lugares);
+  });
+
+  it("signs with the default place when no spot is found or the text cannot be read", async () => {
+    for (const lugares of [{ estado: "no_encontrado" }, { estado: "no_verificable", motivo: "sin_texto" }]) {
+      mocks.lugares.mockResolvedValue(lugares);
+      mocks.estampar.mockClear();
+      const { client } = cliente(tablasFirmar());
+      expect(await firmar(client, YO, { reciboId: RECIBO })).toMatchObject({ ok: true, data: { estado: "firmado" } });
+      expect(mocks.estampar.mock.calls[0][3]).toEqual(lugares);
+    }
+  });
+
   it("stamps and records the same server time, stores the signed PDF at a new path, then removes the unsigned file", async () => {
     const { client, llamadas } = cliente(tablasFirmar());
     expect(await firmar(client, YO, { reciboId: RECIBO }, () => AHORA)).toEqual({

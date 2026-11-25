@@ -413,6 +413,20 @@ const PANTALLAS: Pantalla[] = [
     lista: (page) => page.getByRole("dialog", { name: copyRecibos.dialogos.dniNoEncontrado.title }),
   },
   {
+    // CR-6: a registered file without the "Firma Empleado" spot.
+    nombre: "recibos-sin-lugar-firma",
+    abrir: async (page) => {
+      filaVisual = await abrirRecibos(page, "recibos-lugar");
+    },
+    trasCargar: async (page) => {
+      await page
+        .getByRole("listitem", { name: filaVisual })
+        .locator('input[type="file"]')
+        .setInputFiles({ name: "recibo.pdf", mimeType: "application/pdf", buffer: pdfConTexto(["RECIBO DE PRUEBA", "DNI 27333444"]) });
+    },
+    lista: (page) => page.getByRole("dialog", { name: copyRecibos.dialogos.sinLugarFirma.title }),
+  },
+  {
     nombre: "recibos-estado",
     abrir: async (page) => {
       estadoVisual = await abrirEstado(page, "recibos-estado");

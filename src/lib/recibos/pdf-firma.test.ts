@@ -1,13 +1,22 @@
 import { crc32, deflateSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
 import { degrees, PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, StandardFonts, type PDFPage } from "@cantoo/pdf-lib";
-import { getDocumentProxy } from "unpdf";
+import { getDocumentProxy, getResolvedPDFJS } from "unpdf";
 
 vi.mock("server-only", () => ({}));
 
-const { estamparFirma, EstampaError, fechaHoraArgentina, MARGEN_DERECHO_PT, MARGEN_INFERIOR_PT, medidaFirma, textoRepresentable } =
-  await import("./pdf-firma");
-const { extraerTextoPdf } = await import("./pdf-texto");
+const {
+  estamparFirma,
+  EstampaError,
+  fechaHoraArgentina,
+  MARGEN_DERECHO_PT,
+  MARGEN_INFERIOR_PT,
+  medidaFirma,
+  posicionEnLugar,
+  SEPARACION_LUGAR_PT,
+  textoRepresentable,
+} = await import("./pdf-firma");
+const { extraerTextoPdf, ubicarLugaresFirma } = await import("./pdf-texto");
 
 // Invented names only.
 const NOMBRE = "Íñigo Peña Muñoz";
@@ -221,5 +230,234 @@ describe("textoRepresentable", () => {
     expect(textoRepresentable("a\tb\r\nc  ✓ 😀", font)).toBe("a b c ? ?");
     // Decomposed accents are composed first.
     expect(textoRepresentable("Peña", font)).toBe("Peña");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Signature on the "Firma Empleado" spots (CR-6)
+// ---------------------------------------------------------------------------
+type Caja = { x: number; y: number; ancho: number; alto: number };
+
+// Every image drawn on each page, as a box on the page as displayed (origin
+// bottom left), read back from the content streams with pdf.js.
+async function imagenesDibujadas(pdf: Uint8Array): Promise<Caja[][]> {
+  const { OPS } = await getResolvedPDFJS();
+  const documento = await getDocumentProxy(pdf.slice(), { verbosity: 0 });
+  const porPagina: Caja[][] = [];
+  for (let n = 1; n <= documento.numPages; n++) {
+    const pagina = await documento.getPage(n);
+    const vista = pagina.getViewport({ scale: 1 });
+    const { fnArray, argsArray } = await pagina.getOperatorList();
+    let ctm = [1, 0, 0, 1, 0, 0];
+    const pila: number[][] = [];
+    const cajas: Caja[] = [];
+    const por = (m: number[], n: number[]) => [
+      n[0] * m[0] + n[1] * m[2],
+      n[0] * m[1] + n[1] * m[3],
+      n[2] * m[0] + n[3] * m[2],
+      n[2] * m[1] + n[3] * m[3],
+      n[4] * m[0] + n[5] * m[2] + m[4],
+      n[4] * m[1] + n[5] * m[3] + m[5],
+    ];
+    fnArray.forEach((op, i) => {
+      if (op === OPS.save) pila.push(ctm);
+      else if (op === OPS.restore) ctm = pila.pop() ?? ctm;
+      else if (op === OPS.transform) ctm = por(ctm, argsArray[i] as number[]);
+      else if (op === OPS.paintImageXObject) {
+        const esquinas = [
+          [0, 0],
+          [1, 0],
+          [0, 1],
+          [1, 1],
+        ].map(([u, v]) => vista.convertToViewportPoint(ctm[0] * u + ctm[2] * v + ctm[4], ctm[1] * u + ctm[3] * v + ctm[5]));
+        const xs = esquinas.map((e) => e[0]);
+        const ys = esquinas.map((e) => vista.height - e[1]);
+        cajas.push({ x: Math.min(...xs), y: Math.min(...ys), ancho: Math.max(...xs) - Math.min(...xs), alto: Math.max(...ys) - Math.min(...ys) });
+      }
+    });
+    porPagina.push(cajas);
+  }
+  await documento.loadingTask.destroy();
+  return porPagina;
+}
+
+type Texto = { texto: string; x: number; y: number };
+
+// Pages of 595 x 842; on a rotated page the text is drawn turned with it, so
+// it reads upright on screen.
+async function reciboConTextos(paginas: Texto[][], opciones: { giro?: number; recorte?: [number, number, number, number] } = {}) {
+  const documento = await PDFDocument.create();
+  const font = await documento.embedFont(StandardFonts.Helvetica);
+  for (const textos of paginas) {
+    const pagina = documento.addPage([595, 842]);
+    if (opciones.giro) pagina.setRotation(degrees(opciones.giro));
+    if (opciones.recorte) pagina.setCropBox(...opciones.recorte);
+    for (const t of textos) pagina.drawText(t.texto, { x: t.x, y: t.y, size: 10, font, rotate: degrees(opciones.giro ?? 0) });
+  }
+  return documento.save();
+}
+
+const lugarImpreso = (x: number, y: number): Texto[] => [
+  { texto: "..............................", x, y: y + 14 },
+  { texto: "Firma Empleado", x: x + 30, y },
+];
+
+async function estamparEnLugares(pdf: Uint8Array) {
+  const lugares = await ubicarLugaresFirma(pdf);
+  return { lugares, salida: await estamparFirma(pdf, FIRMA, { nombre: NOMBRE, firmadoEn: FIRMADO_EN }, lugares) };
+}
+
+// FIRMA is 300 x 100 px: 160 x 53.3 pt.
+const ANCHO_FIRMA = 160;
+const ALTO_FIRMA = 160 / 3;
+
+describe("estamparFirma on the Firma Empleado spots", () => {
+  it("signs both copies: centered over each label, just above its dotted line; one stamp line at the bottom", async () => {
+    const pdf = await reciboConTextos([[{ texto: "Hoja 1 de 2", x: 60, y: 780 }], [...lugarImpreso(40, 420), ...lugarImpreso(330, 420), ...lugarImpreso(40, 120)]]);
+    const { lugares, salida } = await estamparEnLugares(pdf);
+    if (lugares.estado !== "encontrado") throw new Error("no spots");
+    expect(lugares.lugares).toHaveLength(3);
+
+    const [primera, segunda] = await imagenesDibujadas(salida);
+    expect(primera).toEqual([]);
+    expect(segunda).toHaveLength(3);
+    segunda.forEach((caja, i) => {
+      const { etiqueta, linea } = lugares.lugares[i];
+      expect(caja.ancho).toBeCloseTo(ANCHO_FIRMA, 1);
+      expect(caja.alto).toBeCloseTo(ALTO_FIRMA, 1);
+      expect(caja.x + caja.ancho / 2).toBeCloseTo(etiqueta.x + etiqueta.ancho / 2, 1);
+      expect(caja.y).toBeCloseTo(linea!.y + SEPARACION_LUGAR_PT, 1);
+    });
+
+    // One embedded image (three names, one object), drawn three times;
+    // transparency kept; page count kept.
+    const documento = await PDFDocument.load(salida);
+    expect(documento.getPageCount()).toBe(2);
+    const xobjects = documento.getPage(1).node.Resources()!.lookup(PDFName.of("XObject"), PDFDict);
+    expect(new Set(xobjects.keys().map((k) => String(xobjects.get(k)))).size).toBe(1);
+    const imagen = xobjects.keys().map((k) => xobjects.lookup(k)).find((o) => o instanceof PDFRawStream) as PDFRawStream;
+    expect(imagen.dict.lookup(PDFName.of("SMask"))).toBeInstanceOf(PDFRawStream);
+
+    // The stamp line once, at the bottom right of the last page.
+    const texto = await extraerTextoPdf(salida);
+    if (!texto.ok) throw new Error("text extraction failed");
+    expect(texto.paginas.join("\n").split(LINEA)).toHaveLength(2);
+    const p = await posicionLinea(salida);
+    expect(p.finX).toBeCloseTo(p.ancho - MARGEN_DERECHO_PT, 0);
+    expect(p.y).toBeCloseTo(p.alto - MARGEN_INFERIOR_PT, 0);
+  });
+
+  it("puts the signature on the spot's page only; the line still goes on the last page", async () => {
+    const pdf = await reciboConTextos([[...lugarImpreso(60, 300)], [{ texto: "Hoja 2 de 2", x: 60, y: 780 }]]);
+    const antes = await PDFDocument.load(pdf);
+    const { salida } = await estamparEnLugares(pdf);
+    const [primera, segunda] = await imagenesDibujadas(salida);
+    expect(primera).toHaveLength(1);
+    expect(segunda).toEqual([]);
+    const despues = await PDFDocument.load(salida);
+    expect(contenidos(despues.getPage(0))).toEqual(expect.arrayContaining(contenidos(antes.getPage(0))));
+    const texto = await extraerTextoPdf(salida);
+    expect(texto.ok && texto.paginas[1]).toContain(LINEA);
+    expect(texto.ok && texto.paginas[0]).not.toContain("Firmado electrónicamente");
+  });
+
+  it("sits just above the label when there is no dotted text line", async () => {
+    const pdf = await reciboConTextos([[{ texto: "Firma Empleado", x: 200, y: 200 }]]);
+    const { lugares, salida } = await estamparEnLugares(pdf);
+    if (lugares.estado !== "encontrado") throw new Error("no spots");
+    const { etiqueta, linea } = lugares.lugares[0];
+    expect(linea).toBeNull();
+    const [[caja]] = await imagenesDibujadas(salida);
+    expect(caja.y).toBeCloseTo(etiqueta.y + etiqueta.alto + SEPARACION_LUGAR_PT, 1);
+    expect(caja.x + caja.ancho / 2).toBeCloseTo(etiqueta.x + etiqueta.ancho / 2, 1);
+  });
+
+  it("with no spot, one signature at the bottom right of the last page, as before", async () => {
+    const pdf = await recibo();
+    const { lugares, salida } = await estamparEnLugares(pdf);
+    expect(lugares).toEqual({ estado: "no_encontrado" });
+    const cajas = await imagenesDibujadas(salida);
+    expect(cajas.slice(0, 2)).toEqual([[], []]);
+    expect(cajas[2]).toHaveLength(1);
+    expect(cajas[2][0].x + cajas[2][0].ancho).toBeCloseTo(595 - MARGEN_DERECHO_PT, 1);
+    expect(cajas[2][0].y).toBeGreaterThan(MARGEN_INFERIOR_PT);
+    // The same bytes as without a detection result.
+    expect(await imagenesDibujadas(await estampar(pdf))).toEqual(cajas);
+  });
+
+  it("not verifiable: the default place", async () => {
+    const salida = await estamparFirma(await recibo(), FIRMA, { nombre: NOMBRE, firmadoEn: FIRMADO_EN }, { estado: "no_verificable", motivo: "sin_texto" });
+    const cajas = await imagenesDibujadas(salida);
+    expect(cajas[2]).toHaveLength(1);
+    expect(cajas[2][0].x + cajas[2][0].ancho).toBeCloseTo(595 - MARGEN_DERECHO_PT, 1);
+  });
+
+  it.each([90, 180, 270])("on a page rotated %i degrees with a crop box, upright over the label as displayed", async (giro) => {
+    // A label that reads upright on screen, at a displayed spot.
+    const documento = await PDFDocument.create();
+    const font = await documento.embedFont(StandardFonts.Helvetica);
+    const pagina = documento.addPage([595, 842]);
+    pagina.setCropBox(20, 30, 500, 700);
+    pagina.setRotation(degrees(giro));
+    const caja = pagina.getCropBox();
+    const girada = giro === 90 || giro === 270;
+    const anchoVista = girada ? caja.height : caja.width;
+    // Displayed point -> page space, the same map the stamp uses.
+    const aPagina = (vx: number, vy: number) =>
+      giro === 90
+        ? { x: caja.x + caja.width - vy, y: caja.y + vx }
+        : giro === 180
+          ? { x: caja.x + caja.width - vx, y: caja.y + caja.height - vy }
+          : { x: caja.x + vy, y: caja.y + caja.height - vx };
+    for (const t of lugarImpreso(anchoVista / 2 - 80, 150)) pagina.drawText(t.texto, { ...aPagina(t.x, t.y), size: 10, font, rotate: degrees(giro) });
+    const { lugares, salida } = await estamparEnLugares(await documento.save());
+    if (lugares.estado !== "encontrado") throw new Error("no spots");
+    const { etiqueta, linea } = lugares.lugares[0];
+    expect(etiqueta.y).toBeCloseTo(150, 0);
+    const [[imagen]] = await imagenesDibujadas(salida);
+    // Upright on screen: wider than tall, as the signature is.
+    expect(imagen.ancho).toBeCloseTo(ANCHO_FIRMA, 1);
+    expect(imagen.alto).toBeCloseTo(ALTO_FIRMA, 1);
+    expect(imagen.x + imagen.ancho / 2).toBeCloseTo(etiqueta.x + etiqueta.ancho / 2, 1);
+    expect(imagen.y).toBeCloseTo(linea!.y + SEPARACION_LUGAR_PT, 1);
+  });
+
+  it("never leaves the crop box: a spot at the edge is shifted in", async () => {
+    const pdf = await reciboConTextos([[...lugarImpreso(500, 815)]], { recorte: [0, 0, 595, 842] });
+    const { salida } = await estamparEnLugares(pdf);
+    const [[caja]] = await imagenesDibujadas(salida);
+    expect(caja.x + caja.ancho).toBeLessThanOrEqual(595 + 0.01);
+    expect(caja.y + caja.alto).toBeLessThanOrEqual(842 + 0.01);
+    expect(caja.x).toBeGreaterThanOrEqual(0);
+  });
+
+  it("ignores a spot on a page the file does not have", async () => {
+    const pdf = await recibo({}, 1);
+    const lugares = { estado: "encontrado" as const, lugares: [{ pagina: 5, etiqueta: { x: 100, y: 100, ancho: 60, alto: 10 }, linea: null }] };
+    const cajas = await imagenesDibujadas(await estamparFirma(pdf, FIRMA, { nombre: NOMBRE, firmadoEn: FIRMADO_EN }, lugares));
+    expect(cajas[0]).toHaveLength(1);
+    expect(cajas[0][0].x + cajas[0][0].ancho).toBeCloseTo(595 - MARGEN_DERECHO_PT, 1);
+  });
+
+  it("refuses an encrypted PDF with spots given, as before", async () => {
+    const documento = await PDFDocument.create();
+    documento.addPage();
+    documento.encrypt({ userPassword: "clave-de-prueba", ownerPassword: "otra-clave-de-prueba" });
+    const lugares = { estado: "encontrado" as const, lugares: [{ pagina: 1, etiqueta: { x: 100, y: 100, ancho: 60, alto: 10 }, linea: null }] };
+    await expect(estamparFirma(await documento.save(), FIRMA, { nombre: NOMBRE, firmadoEn: FIRMADO_EN }, lugares)).rejects.toMatchObject({ motivo: "cifrado" });
+  });
+});
+
+describe("posicionEnLugar", () => {
+  const firma = { ancho: 160, alto: 60 };
+  const pagina = { ancho: 595, alto: 842 };
+  it("centers on the label and sits 2 pt above the line or the label", () => {
+    const etiqueta = { x: 100, y: 100, ancho: 80, alto: 10 };
+    expect(posicionEnLugar({ pagina: 1, etiqueta, linea: { x: 90, y: 114, ancho: 100 } }, firma, pagina)).toEqual({ x: 60, y: 116 });
+    expect(posicionEnLugar({ pagina: 1, etiqueta, linea: null }, firma, pagina)).toEqual({ x: 60, y: 112 });
+  });
+  it("clamps inside the page", () => {
+    expect(posicionEnLugar({ pagina: 1, etiqueta: { x: 0, y: 830, ancho: 20, alto: 10 }, linea: null }, firma, pagina)).toEqual({ x: 0, y: 782 });
+    expect(posicionEnLugar({ pagina: 1, etiqueta: { x: 580, y: 10, ancho: 20, alto: 10 }, linea: null }, firma, pagina)).toEqual({ x: 435, y: 22 });
   });
 });

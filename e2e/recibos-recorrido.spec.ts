@@ -75,11 +75,15 @@ async function mesLibre(): Promise<{ anio: number; mes: number }> {
   throw new Error("no free month");
 }
 
+// pdfConTexto writes line i at x 50, baseline 780 - 18 i (12 pt Helvetica):
+// the dotted line at 726 and "Firma Empleado" (88.02 pt wide) at 708 (CR-6).
 const archivo = (dni: string, linea: string) => ({
   name: "recibo.pdf",
   mimeType: "application/pdf",
-  buffer: pdfConTexto(["RECIBO DE HABERES - EMPRESA DE PRUEBA", `DNI ${dni}`, linea]),
+  buffer: pdfConTexto(["RECIBO DE HABERES - EMPRESA DE PRUEBA", `DNI ${dni}`, linea, "..............................", "Firma Empleado"]),
 });
+const CENTRO_ETIQUETA_X = 50 + 88.02 / 2;
+const LINEA_PUNTEADA_Y = 726;
 
 // Carga de recibos.
 const filaCarga = (page: Page, nombre: string) => page.getByRole("list", { name: tc.tabla.label }).getByRole("listitem", { name: nombre });
@@ -241,6 +245,12 @@ test("receipts journey: upload, publish, view, sign, status, replace, close, re-
     const linea = pdf.textos.find((texto) => texto.startsWith(`Firmado electrónicamente por ${ana.nombre} el `));
     expect(linea).toMatch(/ el \d{2}\/\d{2}\/\d{4} a las \d{2}:\d{2} \(hora de Argentina\)$/);
     expect(pdf.conMascara).toBe(true);
+    // CR-6: the signature on the printed spot, just above its dotted line;
+    // the stamp line still at the bottom of the page.
+    expect(pdf.imagenes).toHaveLength(1);
+    expect(pdf.imagenes[0].x + pdf.imagenes[0].ancho / 2).toBeCloseTo(CENTRO_ETIQUETA_X, 1);
+    expect(pdf.imagenes[0].y).toBeCloseTo(LINEA_PUNTEADA_Y + 2, 1);
+    expect(pdf.textosUbicados.find((t) => t.texto === linea)?.y).toBeCloseTo(24, 1);
   });
 
   await test.step("4. Estado de firmas: Ana Firmado with the time, Beto Pendiente; the Legajos card counts Beto", async () => {
