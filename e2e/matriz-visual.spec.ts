@@ -423,6 +423,12 @@ const PANTALLAS: Pantalla[] = [
         .getByRole("listitem", { name: filaVisual })
         .locator('input[type="file"]')
         .setInputFiles({ name: "recibo.pdf", mimeType: "application/pdf", buffer: pdfConTexto(["RECIBO DE PRUEBA", "DNI 27333444"]) });
+      // Each combination reloads and uploads again: from the second one on,
+      // the employee has a receipt and the replacement question comes first.
+      const reemplazo = page.getByRole("dialog", { name: copyRecibos.dialogos.reemplazo.title });
+      const aviso = page.getByRole("dialog", { name: copyRecibos.dialogos.sinLugarFirma.title });
+      await expect(reemplazo.or(aviso)).toBeVisible();
+      if (await reemplazo.isVisible()) await reemplazo.getByRole("button", { name: copyRecibos.dialogos.reemplazo.confirmar }).click();
     },
     lista: (page) => page.getByRole("dialog", { name: copyRecibos.dialogos.sinLugarFirma.title }),
   },

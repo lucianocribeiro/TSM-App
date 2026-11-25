@@ -472,7 +472,7 @@ describe("links and responses", () => {
       });
     expect(errorSubida).toBeNull();
     const registro = await comoTrazado(admin, () => recibos.registrarRecibo({ periodoId: periodo.id, empleadoId: beto.id, path: subida.data!.path }));
-    expect(registro.resultado).toEqual({ ok: true, data: { estado: "registrado", reciboId: expect.any(String) } });
+    expect(registro.resultado).toEqual({ ok: true, data: { estado: "registrado", reciboId: expect.any(String), lugarFirma: "no_encontrado" } });
     const reciboId = (registro.resultado as { data: { reciboId: string } }).data.reciboId;
 
     // Beto: draw (a PNG), prepare, upload, register; then sign the receipt.
