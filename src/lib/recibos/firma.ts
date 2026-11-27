@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ActionResult } from "@/lib/action-result";
 import { copyMisRecibos } from "@/lib/copy/mis-recibos";
 import { copyRecibosServidor } from "@/lib/copy/recibos-servidor";
+import { copyTiposRecibo } from "@/lib/copy/tipos-recibo";
 import { nombreCompleto } from "@/lib/cuentas/listado";
 import type { Database } from "@/lib/supabase/database.types";
 import {
@@ -25,11 +26,14 @@ import { validarFirmaDeclarada, validarFirmaImagen, type MotivoArchivoInvalido }
 
 // Mis Recibos, server side (F2-05, RF-13 to RF-18). Called by the
 // /mis-recibos Server Actions only after the central guard confirmed an
-// active Empleado (`yo`) and the input passed its strict schema. Reads go
-// through the employee's session (RLS: own receipts in visible periods, own
-// signatures); stored bytes, uploads and removals through the privileged
-// client module, always on the caller's own paths. Logs carry no ids, paths,
-// names or file content.
+// active account (`yo`: an Empleado or, CR-8, an Admin with their own
+// receipts) and the input passed its strict schema. Reads go through the
+// caller's session, and every receipt read is also filtered here by owner
+// and by visible period: RLS gives an Empleado only their own receipts in
+// visible periods, but an Admin reads every row, so the filters keep an
+// Admin to their own receipts as an owner. Stored bytes, uploads and
+// removals go through the privileged client module, always on the caller's
+// own paths. Logs carry no ids, paths, names or file content.
 
 type Client = SupabaseClient<Database>;
 const e = copyMisRecibos.errors;
@@ -73,9 +77,11 @@ export function medidasAceptables(medidas: { ancho: number; alto: number } | nul
   );
 }
 
-// Recibo-MM-AAAA.pdf, and Recibo-Aguinaldo-MM-AAAA.pdf (CR-7).
+// Recibo-MM-AAAA.pdf (Sueldo), and Recibo-{Vacaciones|Aguinaldo|Otro}-MM-AAAA.pdf
+// (CR-7, CR-8).
 export function nombreDescarga(recibo: { anio: number; mes: number; tipo: TipoRecibo }): string {
-  const tipo = recibo.tipo === "aguinaldo" ? "Aguinaldo-" : "";
+  const sufijo = copyTiposRecibo.archivo[recibo.tipo];
+  const tipo = sufijo ? `${sufijo}-` : "";
   return `Recibo-${tipo}${String(recibo.mes).padStart(2, "0")}-${recibo.anio}.pdf`;
 }
 
@@ -196,11 +202,15 @@ type ReciboLeido = {
   recibo_periodos: { anio: number; mes: number } | null;
 };
 
-async function reciboPropio(client: Client, reciboId: string): Promise<ReciboLeido | null | "fallo"> {
+// The caller's own receipt in a visible period (never a draft), or null: the
+// same answer for a missing receipt, another account's and a draft's.
+async function reciboPropio(client: Client, yo: string, reciboId: string): Promise<ReciboLeido | null | "fallo"> {
   const { data, error } = await client
     .from("recibos")
-    .select("id, periodo_id, tipo, archivo_path, estado, recibo_periodos(anio, mes)")
+    .select("id, periodo_id, tipo, archivo_path, estado, recibo_periodos!inner(anio, mes)")
     .eq("id", reciboId)
+    .eq("empleado_id", yo)
+    .neq("recibo_periodos.estado", "borrador")
     .maybeSingle();
   if (error) return "fallo";
   return (data as ReciboLeido | null) ?? null;
@@ -208,9 +218,10 @@ async function reciboPropio(client: Client, reciboId: string): Promise<ReciboLei
 
 export async function urlRecibo(
   client: Client,
+  yo: string,
   input: { reciboId: string; modo: "ver" | "descargar" },
 ): Promise<ActionResult<{ url: string }>> {
-  const recibo = await reciboPropio(client, input.reciboId);
+  const recibo = await reciboPropio(client, yo, input.reciboId);
   if (recibo === "fallo") return fallo(e.verFallo);
   if (!recibo || !recibo.recibo_periodos) return fallo(e.noEncontrado);
   if (input.modo === "descargar" && recibo.estado !== "firmado") return fallo(e.descargaNoDisponible);
@@ -250,7 +261,7 @@ export async function firmar(
   input: { reciboId: string },
   ahora: () => Date = () => new Date(),
 ): Promise<ActionResult<ResultadoFirma>> {
-  const recibo = await reciboPropio(client, input.reciboId);
+  const recibo = await reciboPropio(client, yo, input.reciboId);
   if (recibo === "fallo") return fallo(e.firmarFallo);
   if (!recibo) return fallo(e.noEncontrado);
   if (recibo.estado !== "pendiente") return fallo(e.yaFirmado);

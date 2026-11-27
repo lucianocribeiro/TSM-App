@@ -5,11 +5,11 @@ import type { ActionResult } from "@/lib/action-result";
 import { copyRecibos } from "@/lib/copy/recibos";
 import type { Database } from "@/lib/supabase/database.types";
 import type { Confirmaciones, DetalleNoVerificable, MotivoDni, ResultadoRegistro } from "./carga-flujo";
-import { barrerHuerfanos, crearUrlSubidaReciboPrivilegiada, descargarRecibo, eliminarRecibo } from "./cliente-privilegiado";
+import { barrerHuerfanos, crearUrlSubidaReciboPrivilegiada, descargarRecibo, eliminarRecibo, eliminarRecibos } from "./cliente-privilegiado";
 import { buildReciboPath, parseReciboPath } from "./paths";
 import { ubicarLugaresFirma, verificarDniEnPdf, type ResultadoDni } from "./pdf-texto";
 import { crearUrlFirmadaRecibo } from "./signed-url";
-import { admiteAguinaldo, type TipoRecibo } from "./tipo-recibo";
+import type { TipoRecibo } from "./tipo-recibo";
 import { RECIBOS_BUCKET } from "./tipos";
 import { validarReciboArchivo, validarReciboDeclarado, type MotivoArchivoInvalido } from "./validation";
 
@@ -18,7 +18,7 @@ import { validarReciboArchivo, validarReciboDeclarado, type MotivoArchivoInvalid
 // Admin and the input passed its strict schema. Reads go through the Admin's
 // session (RLS: an Admin reads every receipt row); stored bytes, uploads and
 // removals through the privileged client module. Logs carry no ids, paths
-// or file content.
+// or file content, except the paths left behind by a Quitar (ids only).
 
 type Client = SupabaseClient<Database>;
 const e = copyRecibos.errors;
@@ -47,10 +47,16 @@ export function mensajeDeFuncion(error: ErrorFuncion, porDefecto: string): strin
       return e.periodoCerrado;
     case "empleado_no_elegible":
       return e.empleadoNoElegible;
+    case "sin_dni":
+      return e.sinDni;
+    case "periodo_futuro":
+      return e.periodoFuturo;
     case "conflicto_concurrente":
       return e.conflicto;
-    case "aguinaldo_mes_invalido":
-      return e.aguinaldoMesInvalido;
+    case "recibo_inexistente":
+      return e.reciboInexistente;
+    case "recibo_con_firma":
+      return e.quitarFirmado;
     default:
       return porDefecto;
   }
@@ -70,13 +76,19 @@ export function mensajeDeArchivo(motivo: MotivoArchivoInvalido): string {
 }
 
 // The DNI check result as the override reason the Admin must confirm, or
-// null when the DNI was found.
-export function motivoDeDni(resultado: ResultadoDni): { motivo: MotivoDni; detalle?: DetalleNoVerificable } | null {
+// null when the DNI was found. CR-8: a page with another DNI is the same
+// reason as a DNI not found (the override evidence keeps dni_no_encontrado),
+// with the page numbers for the warning.
+export function motivoDeDni(
+  resultado: ResultadoDni,
+): { motivo: MotivoDni; detalle?: DetalleNoVerificable; paginas?: number[] } | null {
   switch (resultado.estado) {
     case "encontrado":
       return null;
     case "no_encontrado":
       return { motivo: "dni_no_encontrado" };
+    case "dni_distinto":
+      return { motivo: "dni_no_encontrado", paginas: resultado.paginas };
     case "sin_dni":
       return { motivo: "sin_dni" };
     case "no_verificable":
@@ -87,20 +99,25 @@ export function motivoDeDni(resultado: ResultadoDni): { motivo: MotivoDni; detal
 // ---------------------------------------------------------------------------
 // Reads (Admin session)
 // ---------------------------------------------------------------------------
-type EstadoPeriodo = { estado: "abierto" | "cerrado"; mes: number } | { estado: "inexistente" };
+type EstadoPeriodo = "abierto" | "cerrado" | "inexistente";
 
 async function estadoPeriodo(client: Client, periodoId: string): Promise<EstadoPeriodo | null> {
-  const { data, error } = await client.from("recibo_periodos").select("estado, mes").eq("id", periodoId).maybeSingle();
+  const { data, error } = await client.from("recibo_periodos").select("estado").eq("id", periodoId).maybeSingle();
   if (error) return null;
-  if (!data) return { estado: "inexistente" };
-  return { estado: data.estado === "cerrado" ? "cerrado" : "abierto", mes: data.mes };
+  if (!data) return "inexistente";
+  return data.estado === "cerrado" ? "cerrado" : "abierto";
 }
 
-// Decision 1: only active Empleado accounts receive receipts.
-async function empleadoElegible(client: Client, empleadoId: string): Promise<boolean | null> {
-  const { data, error } = await client.from("profiles").select("role, estado_cuenta").eq("id", empleadoId).maybeSingle();
-  if (error) return null;
-  return data?.role === "empleado" && data.estado_cuenta === "activa";
+// CR-8 (decision D4): every active account, Empleado or Admin, receives
+// receipts, but only with a DNI in its legajo (the database refuses it too).
+async function destinatario(client: Client, empleadoId: string): Promise<"elegible" | "no_elegible" | "sin_dni" | null> {
+  const [perfil, legajo] = await Promise.all([
+    client.from("profiles").select("role, estado_cuenta").eq("id", empleadoId).maybeSingle(),
+    client.from("legajos").select("dni").eq("profile_id", empleadoId).maybeSingle(),
+  ]);
+  if (perfil.error || legajo.error) return null;
+  if (!perfil.data || !["empleado", "admin"].includes(perfil.data.role) || perfil.data.estado_cuenta !== "activa") return "no_elegible";
+  return legajo.data?.dni ? "elegible" : "sin_dni";
 }
 
 // Whether any receipt row (current, history or override) points at the
@@ -122,20 +139,16 @@ function rutaDe(path: string, empleadoId: string, periodoId: string): string | n
   return path;
 }
 
-// Checks before an upload: the period accepts uploads of that type (an
-// aguinaldo only in June and December, CR-7; the database refuses it too)
-// and the employee can receive a receipt. Null when all hold.
-async function destinoInvalido(
-  client: Client,
-  input: { periodoId: string; empleadoId: string; tipo: TipoRecibo },
-  porDefecto: string,
-): Promise<string | null> {
-  const [periodo, elegible] = await Promise.all([estadoPeriodo(client, input.periodoId), empleadoElegible(client, input.empleadoId)]);
-  if (periodo === null || elegible === null) return porDefecto;
-  if (periodo.estado === "inexistente") return e.periodoInexistente;
-  if (periodo.estado === "cerrado") return e.periodoCerrado;
-  if (input.tipo === "aguinaldo" && !admiteAguinaldo(periodo.mes)) return e.aguinaldoMesInvalido;
-  if (!elegible) return e.empleadoNoElegible;
+// Checks before an upload: the period accepts uploads (any type in any
+// month, CR-8) and the account can receive a receipt (active, with a DNI).
+// Null when all hold.
+async function destinoInvalido(client: Client, input: { periodoId: string; empleadoId: string }, porDefecto: string): Promise<string | null> {
+  const [periodo, cuenta] = await Promise.all([estadoPeriodo(client, input.periodoId), destinatario(client, input.empleadoId)]);
+  if (periodo === null || cuenta === null) return porDefecto;
+  if (periodo === "inexistente") return e.periodoInexistente;
+  if (periodo === "cerrado") return e.periodoCerrado;
+  if (cuenta === "no_elegible") return e.empleadoNoElegible;
+  if (cuenta === "sin_dni") return e.sinDni;
   return null;
 }
 
@@ -200,11 +213,21 @@ export async function registrar(client: Client, input: InputRegistro): Promise<A
 
   const legajo = await client.from("legajos").select("dni").eq("profile_id", input.empleadoId).maybeSingle();
   if (legajo.error) return fallarYLimpiar(path, e.registroFallo, "dni read");
+  // CR-8: no receipt without a DNI in the legajo (the database refuses it too).
+  if (!legajo.data?.dni) return fallarYLimpiar(path, e.sinDni, "no dni");
   const dni = motivoDeDni(await verificarDniEnPdf(archivo.bytes, legajo.data?.dni ?? null));
 
   if (dni && !input.confirmarDni) {
     // The file stays until the Admin decides (Aceptar or Rechazar).
-    return { ok: true, data: { estado: "confirmar_dni", motivo: dni.motivo, ...(dni.detalle ? { detalle: dni.detalle } : {}) } };
+    return {
+      ok: true,
+      data: {
+        estado: "confirmar_dni",
+        motivo: dni.motivo,
+        ...(dni.detalle ? { detalle: dni.detalle } : {}),
+        ...(dni.paginas ? { paginas: dni.paginas } : {}),
+      },
+    };
   }
   if ((input.confirmarDni ?? null) !== (dni?.motivo ?? null)) {
     return fallarYLimpiar(path, e.dniCambio, "dni confirmation mismatch");
@@ -262,6 +285,25 @@ export async function descartar(client: Client, input: InputDescarte): Promise<A
   if (await eliminarRecibo(path)) return { ok: true };
   console.error(`${LOG} discard failed; the orphan sweep will remove the object`);
   return fallo(e.descarteFallo);
+}
+
+// 4. Quitar (CR-8, decision D2): the database removes the receipt, its
+// history and its override evidence and logs the removal (recibo_quitar
+// refuses a signed or once-signed receipt, a closed period and anything but
+// an active Admin), and only then are the files removed: the current one and
+// every replaced one. A refusal removes nothing. A file that could not be
+// removed is not a success: the answer says so, and the orphan sweep removes
+// it later (no row references it any more). The log line holds the paths
+// only (owner and period ids, never a name).
+export async function quitar(client: Client, reciboId: string): Promise<ActionResult> {
+  const { data, error } = await client.rpc("recibo_quitar", { p_recibo_id: reciboId });
+  if (error || !Array.isArray(data)) return fallo(mensajeDeFuncion(error, e.quitarFallo));
+  const quedan = await eliminarRecibos(data);
+  if (quedan.length > 0) {
+    console.error(`${LOG} ${quedan.length} file(s) of a removed receipt could not be deleted; the orphan sweep will remove them`, quedan);
+    return fallo(e.quitarParcial);
+  }
+  return { ok: true };
 }
 
 // A 5-minute link to the current file, under the Admin's session (storage

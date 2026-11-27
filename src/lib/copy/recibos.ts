@@ -7,7 +7,6 @@
 import type { Database } from "@/lib/supabase/database.types";
 
 type PeriodoEstado = Database["public"]["Enums"]["recibo_periodo_estado"];
-type TipoReciboCopy = Database["public"]["Enums"]["recibo_tipo"];
 
 export type MotivoNoVerificableCopy = "sin_texto" | "ilegible" | "demasiado_grande" | "tiempo_agotado";
 export type EstadoFilaRecibo = "sin_recibo" | "cargado" | "firmado";
@@ -39,6 +38,8 @@ export type CopyRecibos = {
     crear: string;
     creando: string;
     meses: readonly string[];
+    // CR-8: only the current month and earlier ones can be created.
+    soloHastaHoy: string;
   };
   acciones: { publicar: string; cerrar: string; reabrir: string; procesando: string };
   confirmaciones: { publicar: Confirmacion; cerrar: Confirmacion; reabrir: Confirmacion };
@@ -48,21 +49,34 @@ export type CopyRecibos = {
   conteo: string;
   tabla: { label: string; empleado: string; estado: string; archivo: string; sinEmpleados: string };
   estadosFila: Record<EstadoFilaRecibo, string>;
-  // CR-7: the receipt types, as slot labels (June and December).
-  tipos: Record<TipoReciboCopy, string>;
   fila: {
-    // The drop zone's accessible name.
+    // The drop zone's accessible name. {tipo}: the full type name, {nombre}.
     zona: string;
-    // The same, for the aguinaldo slot. {nombre}.
-    zonaAguinaldo: string;
+    // The accessible name of a receipt line's group. {tipo}, {nombre}.
+    linea: string;
     soltar: string;
     elegir: string;
     reemplazar: string;
     ver: string;
+    // {tipo}, {nombre}: the accessible names of a line's buttons.
+    verDe: string;
+    reemplazarDe: string;
+    quitarDe: string;
+    quitar: string;
+    // CR-8: "Agregar recibo" and its type dropdown.
+    agregar: string;
+    tipo: string;
+    // Every type already has a receipt in the period.
+    completo: string;
+    // An account without a DNI in its legajo: no upload (D4).
+    sinDni: string;
+    // Why Quitar is disabled (D2).
+    noQuitable: { firmado: string; conFirma: string; cerrado: string };
     subiendo: string;
     verificando: string;
     cargado: string;
     descartado: string;
+    quitado: string;
   };
   dialogos: {
     dniNoEncontrado: DialogoDni;
@@ -70,14 +84,23 @@ export type CopyRecibos = {
     noVerificable: DialogoDni;
     motivosNoVerificable: Record<MotivoNoVerificableCopy, string>;
     sinDni: DialogoDni;
+    // CR-8: a page shows another DNI. {nombre}, {paginas}: paginasUna or
+    // paginasVarias, with the page numbers joined by ", " and paginasY.
+    dniDistinto: DialogoDni;
+    paginasUna: string;
+    paginasVarias: string;
+    paginasY: string;
     aceptar: string;
     rechazar: string;
+    // {nombre}, {periodo}, {tipo}: the short type name.
     reemplazo: { title: string; body: string; firmado: string; confirmar: string };
+    // CR-8 (D2). {tipo}, {nombre}, {periodo}.
+    quitar: { title: string; body: string; detalle: string; confirmar: string; quitando: string };
     // CR-6: shown after a registration whose file has no "Firma Empleado"
     // spot (or whose text could not be read). {nombre}.
     sinLugarFirma: { title: string; body: string; entendido: string };
-    // Added to the DNI and replacement questions of an aguinaldo upload.
-    tipoAguinaldo: string;
+    // Added to the DNI questions, saying which receipt it is. {tipo}.
+    tipoRecibo: string;
   };
   // The two views of /recibos (F2-06, decision 5).
   vistas: { label: string; carga: string; estado: string };
@@ -91,13 +114,14 @@ export type CopyRecibos = {
     contenido: string;
     periodoCerrado: string;
     empleadoNoElegible: string;
+    sinDni: string;
     subidaFallo: string;
     registroFallo: string;
     limpiezaFallo: string;
     descarteFallo: string;
     dniCambio: string;
     conflicto: string;
-    aguinaldoMesInvalido: string;
+    periodoFuturo: string;
     periodoExistente: string;
     periodoInvalido: string;
     periodoInexistente: string;
@@ -105,18 +129,22 @@ export type CopyRecibos = {
     accionFallo: string;
     verFallo: string;
     listaFallo: string;
+    reciboInexistente: string;
+    quitarFirmado: string;
+    quitarFallo: string;
+    // The receipt is gone but some file is left for the sweep.
+    quitarParcial: string;
   };
 };
 
 export type EstadoFirmasCopy = {
   title: string;
   intro: string;
-  // {firmados}, {pendientes}, {sinRecibo}.
+  // The Sueldo receipts: {firmados}, {pendientes}, {sinRecibo}.
   conteo: string;
-  // June and December (CR-7): the aguinaldo counts, same placeholders.
-  conteoAguinaldo: string;
-  // The type labels of the June and December rows.
-  tipos: Record<TipoReciboCopy, string>;
+  // CR-8: one line per other type present in the period: {tipo} (short),
+  // {firmados}, {pendientes}.
+  conteoTipo: string;
   filtros: { label: string; opciones: Record<FiltroEstadoFirma, string> };
   banners: { borrador: string };
   tabla: {
@@ -133,13 +161,11 @@ export type EstadoFirmasCopy = {
   firmadoEl: string;
   inactiva: string;
   detalle: string;
-  // {nombre}: the accessible name of a row's Detalle button.
+  // {tipo} (full name), {nombre}: the accessible name of a Detalle button.
   detalleDe: string;
-  detalleDeAguinaldo: string;
   dialogo: {
-    // {nombre}, {periodo}.
+    // {tipo} (full name), {nombre}, {periodo}.
     title: string;
-    titleAguinaldo: string;
     cargando: string;
     cerrar: string;
     ver: string;
@@ -216,6 +242,7 @@ export const copyRecibos: CopyRecibos = {
       "Noviembre",
       "Diciembre",
     ],
+    soloHastaHoy: "Podés crear el período del mes actual o de un mes anterior.",
   },
   acciones: { publicar: "Publicar", cerrar: "Cerrar período", reabrir: "Reabrir", procesando: "Guardando…" },
   confirmaciones: {
@@ -251,21 +278,34 @@ export const copyRecibos: CopyRecibos = {
     empleado: "Empleado",
     estado: "Estado",
     archivo: "Archivo",
-    sinEmpleados: "No hay empleados con la cuenta activa para cargarles recibos.",
+    sinEmpleados: "No hay cuentas activas para cargarles recibos.",
   },
   estadosFila: { sin_recibo: "Sin recibo", cargado: "Cargado", firmado: "Firmado" },
-  tipos: { sueldo: "Recibo de sueldo", aguinaldo: "Recibo de aguinaldo (SAC)" },
   fila: {
-    zona: "Recibo de {nombre}: soltá el PDF acá o elegí el archivo",
-    zonaAguinaldo: "Recibo de aguinaldo (SAC) de {nombre}: soltá el PDF acá o elegí el archivo",
+    zona: "{tipo} de {nombre}: soltá el PDF acá o elegí el archivo",
+    linea: "{tipo} de {nombre}",
     soltar: "Soltá el PDF acá",
     elegir: "Elegir archivo",
     reemplazar: "Reemplazar",
     ver: "Ver",
+    verDe: "Ver: {tipo} de {nombre}",
+    reemplazarDe: "Reemplazar: {tipo} de {nombre}",
+    quitarDe: "Quitar: {tipo} de {nombre}",
+    quitar: "Quitar",
+    agregar: "Agregar recibo",
+    tipo: "Tipo de recibo",
+    completo: "Ya tiene un recibo de cada tipo en este período.",
+    sinDni: "Falta el DNI en el legajo",
+    noQuitable: {
+      firmado: "No se puede quitar: el recibo está firmado.",
+      conFirma: "No se puede quitar: el recibo ya tuvo una firma.",
+      cerrado: "No se puede quitar: el período está cerrado.",
+    },
     subiendo: "Subiendo…",
     verificando: "Verificando el DNI…",
     cargado: "Recibo cargado.",
     descartado: "Descartaste el archivo.",
+    quitado: "Quitaste el recibo.",
   },
   dialogos: {
     dniNoEncontrado: {
@@ -286,28 +326,41 @@ export const copyRecibos: CopyRecibos = {
       title: "Sin DNI en el legajo",
       body: "{nombre} no tiene un DNI válido cargado en su legajo, así que no pudimos verificar el recibo. ¿Querés cargarlo igual?",
     },
+    dniDistinto: {
+      title: "El DNI no coincide",
+      body: "En {paginas} del archivo hay un DNI que no es el de {nombre}. ¿Estás seguro de que es el recibo correcto?",
+    },
+    paginasUna: "la página {n}",
+    paginasVarias: "las páginas {n}",
+    paginasY: " y ",
     aceptar: "Aceptar",
     rechazar: "Rechazar",
     reemplazo: {
       title: "Reemplazar recibo",
-      body: "{nombre} ya tiene un recibo en {periodo}. Si continuás, se reemplaza y el anterior queda en el historial.",
+      body: "{nombre} ya tiene un recibo de tipo {tipo} en {periodo}. Si continuás, se reemplaza y el anterior queda en el historial.",
       firmado: "Ese recibo ya está firmado: {nombre} va a tener que firmar el nuevo.",
       confirmar: "Reemplazar",
+    },
+    quitar: {
+      title: "Quitar recibo",
+      body: "¿Quitar este recibo? Se borra el archivo y su historial. Esta acción no se puede deshacer.",
+      detalle: "{tipo} de {nombre} · {periodo}",
+      confirmar: "Quitar",
+      quitando: "Quitando…",
     },
     sinLugarFirma: {
       title: "Sin lugar de firma",
       body: "No encontramos el lugar de firma («Firma Empleado») en el recibo de {nombre}. Si se firma así, la firma va a quedar abajo a la derecha de la última página. Podés reemplazar el archivo si hace falta.",
       entendido: "Entendido",
     },
-    tipoAguinaldo: "Es el recibo de aguinaldo (SAC).",
+    tipoRecibo: "Tipo de recibo: {tipo}.",
   },
   vistas: { label: "Vistas de recibos", carga: "Carga", estado: "Estado de firmas" },
   estado: {
     title: "Estado de firmas",
-    intro: "Elegí un período para ver quién firmó su recibo, quién lo tiene pendiente y a quién le falta cargarlo.",
-    conteo: "Firmados: {firmados} · Pendientes: {pendientes} · Sin recibo: {sinRecibo}",
-    conteoAguinaldo: "Aguinaldo (SAC) · Firmados: {firmados} · Pendientes: {pendientes} · Sin recibo: {sinRecibo}",
-    tipos: { sueldo: "Recibo de sueldo", aguinaldo: "Recibo de aguinaldo (SAC)" },
+    intro: "Elegí un período para ver quién firmó sus recibos, quién los tiene pendientes y a quién le falta el recibo de sueldo.",
+    conteo: "Sueldo · Firmados: {firmados} · Pendientes: {pendientes} · Sin recibo: {sinRecibo}",
+    conteoTipo: "{tipo} · Firmados: {firmados} · Pendientes: {pendientes}",
     filtros: {
       label: "Filtrar por estado",
       opciones: { todos: "Todos", firmado: "Firmados", pendiente: "Pendientes", sin_recibo: "Sin recibo" },
@@ -326,11 +379,9 @@ export const copyRecibos: CopyRecibos = {
     firmadoEl: "Firmado el {fecha}",
     inactiva: "Inactiva",
     detalle: "Detalle",
-    detalleDe: "Detalle del recibo de {nombre}",
-    detalleDeAguinaldo: "Detalle del recibo de aguinaldo (SAC) de {nombre}",
+    detalleDe: "Detalle: {tipo} de {nombre}",
     dialogo: {
-      title: "Recibo de sueldo de {nombre} · {periodo}",
-      titleAguinaldo: "Recibo de aguinaldo (SAC) de {nombre} · {periodo}",
+      title: "{tipo} de {nombre} · {periodo}",
       cargando: "Cargando el detalle…",
       cerrar: "Cerrar",
       ver: "Ver",
@@ -357,7 +408,7 @@ export const copyRecibos: CopyRecibos = {
         quien: "Aceptado por",
         cuando: "Fecha",
         motivos: {
-          dni_no_encontrado: "No se encontró el DNI en el archivo",
+          dni_no_encontrado: "No se encontró el DNI en el archivo, o una página tenía otro DNI",
           no_verificable: "No se pudo verificar el DNI",
           sin_dni: "Sin DNI cargado en el legajo",
         },
@@ -389,7 +440,8 @@ export const copyRecibos: CopyRecibos = {
     vacio: "El archivo está vacío. Elegí otro.",
     contenido: "El archivo no es un PDF válido. Elegí otro.",
     periodoCerrado: "El período está cerrado. Reabrilo para cargar o reemplazar recibos.",
-    empleadoNoElegible: "Esta persona no tiene una cuenta de empleado activa. Reactivá la cuenta para cargarle recibos.",
+    empleadoNoElegible: "Esta persona no tiene una cuenta activa. Reactivá la cuenta para cargarle recibos.",
+    sinDni: "Esta persona no tiene el DNI cargado en su legajo. Cargalo para poder subirle recibos.",
     subidaFallo: "No pudimos subir el archivo. Probá de nuevo.",
     registroFallo: "No pudimos guardar el recibo. Probá de nuevo.",
     limpiezaFallo:
@@ -397,7 +449,7 @@ export const copyRecibos: CopyRecibos = {
     descarteFallo: "No pudimos borrar el archivo subido ahora: se va a borrar solo más tarde.",
     dniCambio: "El control del DNI dio otro resultado. Cargá el archivo de nuevo.",
     conflicto: "Se cargó otro recibo para esta persona al mismo tiempo. Actualizá la página y revisalo.",
-    aguinaldoMesInvalido: "El recibo de aguinaldo (SAC) solo se carga en los períodos de junio y diciembre.",
+    periodoFuturo: "No podés crear el período de un mes que todavía no llegó.",
     periodoExistente: "Ya existe un período para ese mes.",
     periodoInvalido: "Elegí un mes y un año válidos.",
     periodoInexistente: "No encontramos el período. Actualizá la página.",
@@ -405,5 +457,9 @@ export const copyRecibos: CopyRecibos = {
     accionFallo: "No pudimos completar la acción. Probá de nuevo.",
     verFallo: "No pudimos abrir el recibo. Probá de nuevo.",
     listaFallo: "No pudimos cargar los recibos. Actualizá la página para volver a intentar.",
+    reciboInexistente: "No encontramos el recibo. Actualizá la página.",
+    quitarFirmado: "No se puede quitar este recibo porque tiene o tuvo una firma.",
+    quitarFallo: "No pudimos quitar el recibo. Probá de nuevo.",
+    quitarParcial: "El recibo se quitó, pero quedaron archivos por borrar. Se van a borrar solos más tarde.",
   },
 };

@@ -9,9 +9,11 @@
 //   signature will go, after any dialog below);
 // - confirmar_dni: the DNI check failed or was impossible; the Admin
 //   chooses Aceptar (call again confirming that motivo) or Rechazar
-//   (discard the file);
+//   (discard the file). CR-8: when a page shows another DNI, paginas lists
+//   those page numbers (the motivo stays dni_no_encontrado);
 // - confirmar_reemplazo: the employee already has a receipt in the period;
 //   Reemplazar (call again confirming it) or Cancelar (discard the file).
+// (CR-8: per receipt type; "employee" is any account that receives receipts.)
 // The DNI question always comes first: the server asks about the replacement
 // only once the DNI is found or its motivo confirmed. Confirmations add up:
 // the second call carries the first answer too.
@@ -31,14 +33,14 @@ export type LugarFirmaRegistro = "encontrado" | "no_encontrado" | "no_verificabl
 
 export type ResultadoRegistro =
   | { estado: "registrado"; reciboId: string; lugarFirma: LugarFirmaRegistro; lugares?: number }
-  | { estado: "confirmar_dni"; motivo: MotivoDni; detalle?: DetalleNoVerificable }
+  | { estado: "confirmar_dni"; motivo: MotivoDni; detalle?: DetalleNoVerificable; paginas?: number[] }
   | { estado: "confirmar_reemplazo"; firmado: boolean };
 
 export type Confirmaciones = { confirmarDni?: MotivoDni; confirmarReemplazo?: true };
 
 export type Paso =
   | { tipo: "listo"; reciboId: string; avisoLugarFirma: boolean }
-  | { tipo: "dialogo_dni"; motivo: MotivoDni; detalle?: DetalleNoVerificable }
+  | { tipo: "dialogo_dni"; motivo: MotivoDni; detalle?: DetalleNoVerificable; paginas?: number[] }
   | { tipo: "dialogo_reemplazo"; firmado: boolean };
 
 export function pasoSiguiente(resultado: ResultadoRegistro): Paso {
@@ -46,7 +48,12 @@ export function pasoSiguiente(resultado: ResultadoRegistro): Paso {
     case "registrado":
       return { tipo: "listo", reciboId: resultado.reciboId, avisoLugarFirma: resultado.lugarFirma !== "encontrado" };
     case "confirmar_dni":
-      return { tipo: "dialogo_dni", motivo: resultado.motivo, ...(resultado.detalle ? { detalle: resultado.detalle } : {}) };
+      return {
+        tipo: "dialogo_dni",
+        motivo: resultado.motivo,
+        ...(resultado.detalle ? { detalle: resultado.detalle } : {}),
+        ...(resultado.paginas && resultado.paginas.length > 0 ? { paginas: resultado.paginas } : {}),
+      };
     case "confirmar_reemplazo":
       return { tipo: "dialogo_reemplazo", firmado: resultado.firmado };
   }

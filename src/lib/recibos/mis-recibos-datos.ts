@@ -4,14 +4,16 @@ import type { Database } from "@/lib/supabase/database.types";
 import { ordenTipo, type TipoRecibo } from "./tipo-recibo";
 
 // Reads of the Mis Recibos screen and the menu counter (F2-05, RF-13,
-// RF-23), with the employee's session: RLS returns only their own receipts
-// in non-draft periods and their own signatures.
+// RF-23), with the caller's session. CR-8: Empleados and Admins have
+// receipts. RLS returns an Empleado only their own receipts in non-draft
+// periods, but an Admin every row, so the list is also filtered here by
+// owner and visible period (the counter function filters by auth.uid()).
 
 type Client = SupabaseClient<Database>;
 
 export type ReciboEmpleado = {
   id: string;
-  // CR-7: sueldo, or the aguinaldo of June and December.
+  // CR-8: Sueldo, Vacaciones, Aguinaldo or Otro.
   tipo: TipoRecibo;
   anio: number;
   mes: number;
@@ -19,13 +21,18 @@ export type ReciboEmpleado = {
   firmadoAt: string | null;
 };
 
-// Newest period first; within a period, sueldo before aguinaldo.
+// Newest period first; within a period, by type order (Sueldo, Vacaciones,
+// Aguinaldo, Otro).
 export function ordenarRecibos(recibos: readonly ReciboEmpleado[]): ReciboEmpleado[] {
   return [...recibos].sort((a, b) => b.anio - a.anio || b.mes - a.mes || ordenTipo(a.tipo) - ordenTipo(b.tipo));
 }
 
-export async function listarMisRecibos(client: Client): Promise<ReciboEmpleado[] | null> {
-  const { data, error } = await client.from("recibos").select("id, tipo, estado, firmado_at, recibo_periodos(anio, mes)");
+export async function listarMisRecibos(client: Client, yo: string): Promise<ReciboEmpleado[] | null> {
+  const { data, error } = await client
+    .from("recibos")
+    .select("id, tipo, estado, firmado_at, recibo_periodos!inner(anio, mes)")
+    .eq("empleado_id", yo)
+    .neq("recibo_periodos.estado", "borrador");
   if (error) return null;
   const filas = (data ?? []).flatMap((fila) => {
     const periodo = fila.recibo_periodos as { anio: number; mes: number } | null;
