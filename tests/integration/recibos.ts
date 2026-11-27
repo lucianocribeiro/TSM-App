@@ -47,6 +47,33 @@ export async function nuevoPeriodo(
   throw new Error("period setup failed: no free month");
 }
 
+// CR-8: a random (anio, mes) strictly before the current month in Argentina
+// time, for periods created through recibo_periodo_crear (which refuses a
+// future month). Callers retry on periodo_existente.
+export function mesPasadoAleatorio(): { anio: number; mes: number } {
+  const { anio: actual, mes: mesActual } = mesActualArgentina();
+  const limite = actual * 12 + (mesActual - 1); // months since year 0, current month excluded
+  const desde = 2000 * 12;
+  const n = randomInt(desde, limite);
+  return { anio: Math.floor(n / 12), mes: (n % 12) + 1 };
+}
+
+// The current month in Argentina time.
+export function mesActualArgentina(ahora: Date = new Date()): { anio: number; mes: number } {
+  const partes = new Intl.DateTimeFormat("en-US", { year: "numeric", month: "numeric", timeZone: "America/Argentina/Buenos_Aires" }).formatToParts(ahora);
+  const valor = (tipo: "year" | "month") => Number(partes.find((p) => p.type === tipo)?.value);
+  return { anio: valor("year"), mes: valor("month") };
+}
+
+// CR-8: receipts go only to accounts with a DNI in the legajo. An invented,
+// random 8-digit DNI for each account (setup only).
+export async function ponerDni(service: TypedClient, ids: readonly string[]) {
+  for (const id of ids) {
+    const { error } = await service.from("legajos").update({ dni: String(randomInt(20_000_000, 50_000_000)) }).eq("profile_id", id);
+    if (error) throw new Error(`dni setup failed: ${error.message}`);
+  }
+}
+
 export async function ponerEstadoPeriodo(service: TypedClient, periodoId: string, estado: PeriodoEstado, actor: string) {
   const ahora = new Date().toISOString();
   const { error } = await service
@@ -62,12 +89,14 @@ export async function ponerEstadoPeriodo(service: TypedClient, periodoId: string
   if (error) throw new Error(`period state failed: ${error.message}`);
 }
 
+type TipoRecibo = Database["public"]["Enums"]["recibo_tipo"];
+
 export async function nuevoRecibo(
   service: TypedClient,
   periodoId: string,
   empleadoId: string,
   cargadoPor: string,
-  tipo: "sueldo" | "aguinaldo" = "sueldo",
+  tipo: TipoRecibo = "sueldo",
 ) {
   const { data, error } = await service
     .from("recibos")

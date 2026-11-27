@@ -3,6 +3,7 @@ import { copy } from "../src/lib/copy/es-AR";
 import { formatCopy } from "../src/lib/copy/format";
 import { copyMisRecibos } from "../src/lib/copy/mis-recibos";
 import { copyRecibos } from "../src/lib/copy/recibos";
+import { copyTiposRecibo } from "../src/lib/copy/tipos-recibo";
 import { adminNuevo, registro } from "./datos";
 import { loginAs } from "./helpers";
 import { contarSinFirmar, firmaRegistrada, reciboPublicado } from "./recibos-datos";
@@ -46,10 +47,10 @@ test("Legajos: the card shows the count, links to Estado de firmas, and goes dow
   await suya.goto("/mis-recibos");
   const fila = suya
     .getByRole("list", { name: copyMisRecibos.lista.label })
-    .getByRole("listitem", { name: formatCopy(copyMisRecibos.lista.periodo, { periodo: recibo.etiqueta }) });
+    .getByRole("listitem", { name: formatCopy(copyMisRecibos.lista.item, { tipo: copyTiposRecibo.completo.sueldo, periodo: recibo.etiqueta }) });
   await fila.getByRole("button", { name: copyMisRecibos.acciones.firmar }).click();
   await suya
-    .getByRole("dialog", { name: formatCopy(copyMisRecibos.firmar.title, { periodo: recibo.etiqueta }) })
+    .getByRole("dialog", { name: formatCopy(copyMisRecibos.firmar.title, { tipo: copyTiposRecibo.completo.sueldo, periodo: recibo.etiqueta }) })
     .getByRole("button", { name: copyMisRecibos.firmar.confirmar })
     .click();
   await expect(fila.getByText(copyMisRecibos.estados.firmado, { exact: true })).toBeVisible();

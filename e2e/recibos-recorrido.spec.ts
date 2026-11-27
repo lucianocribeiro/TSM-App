@@ -5,11 +5,12 @@ import { copy } from "../src/lib/copy/es-AR";
 import { formatCopy } from "../src/lib/copy/format";
 import { copyMisRecibos } from "../src/lib/copy/mis-recibos";
 import { copyRecibos } from "../src/lib/copy/recibos";
+import { copyTiposRecibo } from "../src/lib/copy/tipos-recibo";
 import { pdfConTexto } from "../tests/pdf-minimo";
 import { adminNuevo, registro } from "./datos";
 import { loginAs } from "./helpers";
 import { leerPdfCrudo } from "./pdf-crudo";
-import { contarSinFirmar, FIRMAS_BUCKET, mesAleatorio } from "./recibos-datos";
+import { contarSinFirmar, FIRMAS_BUCKET, mesPasadoLibre } from "./recibos-datos";
 import { createE2EUser, fillLegajo, localServiceClient } from "./service";
 
 // F2-08: the receipts journey as one continuous story, through the real
@@ -63,18 +64,6 @@ async function sesion(browser: Browser, user: { email: string; password: string 
   return page;
 }
 
-// A month with no period yet.
-async function mesLibre(): Promise<{ anio: number; mes: number }> {
-  const service = localServiceClient();
-  for (let intento = 0; intento < 50; intento++) {
-    const anio = randomInt(2030, 2100);
-    const mes = mesAleatorio();
-    const { data } = await service.from("recibo_periodos").select("id").eq("anio", anio).eq("mes", mes).maybeSingle();
-    if (!data) return { anio, mes };
-  }
-  throw new Error("no free month");
-}
-
 // pdfConTexto writes line i at x 50, baseline 780 - 18 i (12 pt Helvetica):
 // the dotted line at 726 and "Firma Empleado" (88.02 pt wide) at 708 (CR-6).
 const archivo = (dni: string, linea: string) => ({
@@ -87,8 +76,13 @@ const LINEA_PUNTEADA_Y = 726;
 
 // Carga de recibos.
 const filaCarga = (page: Page, nombre: string) => page.getByRole("list", { name: tc.tabla.label }).getByRole("listitem", { name: nombre });
-const subir = (page: Page, nombre: string, dni: string, linea: string) =>
-  filaCarga(page, nombre).locator('input[type="file"]').setInputFiles(archivo(dni, linea));
+// CR-8: the first Sueldo through "Agregar recibo", later ones through the line's Reemplazar.
+async function subir(page: Page, nombre: string, dni: string, linea: string) {
+  const existente = filaCarga(page, nombre).locator('[data-testid="linea-recibo"][data-tipo="sueldo"]');
+  const destino = (await existente.count()) > 0 ? existente : filaCarga(page, nombre).getByTestId("agregar-recibo");
+  await destino.locator('input[type="file"]').setInputFiles(archivo(dni, linea));
+}
+const SUELDO = copyTiposRecibo.completo.sueldo;
 
 // Estado de firmas.
 const filaEstado = (page: Page, nombre: string) =>
@@ -96,7 +90,7 @@ const filaEstado = (page: Page, nombre: string) =>
 
 // Mis Recibos.
 const filaMia = (page: Page, etiqueta: string) =>
-  page.getByRole("list", { name: tm.lista.label }).getByRole("listitem", { name: formatCopy(tm.lista.periodo, { periodo: etiqueta }) });
+  page.getByRole("list", { name: tm.lista.label }).getByRole("listitem", { name: formatCopy(tm.lista.item, { tipo: SUELDO, periodo: etiqueta }) });
 const navMisRecibos = (page: Page, pendientes: 0 | 1) =>
   page
     .getByRole("navigation", { name: copy.nav.label })
@@ -126,10 +120,10 @@ async function firmar(page: Page, etiqueta: string, primeraVez: boolean) {
   const fila = filaMia(page, etiqueta);
   await fila.getByRole("button", { name: tm.acciones.firmar }).click();
   if (primeraVez) await dibujarYGuardar(page);
-  const confirmar = page.getByRole("dialog", { name: formatCopy(tm.firmar.title, { periodo: etiqueta }) });
+  const confirmar = page.getByRole("dialog", { name: formatCopy(tm.firmar.title, { tipo: SUELDO, periodo: etiqueta }) });
   await expect(confirmar.getByTestId("declaracion-firma")).toHaveText(tm.firmar.declaracion);
   await confirmar.getByRole("button", { name: tm.firmar.confirmar }).click();
-  await expect(page.getByText(formatCopy(tm.firmar.exito, { periodo: etiqueta }))).toBeVisible();
+  await expect(page.getByText(formatCopy(tm.firmar.exito, { tipo: SUELDO, periodo: etiqueta }))).toBeVisible();
   await expect(fila.getByText(tm.estados.firmado, { exact: true })).toBeVisible();
 }
 
@@ -139,13 +133,14 @@ async function reciboDe(periodoId: string, empleadoId: string) {
     .select("id, archivo_path, estado, firmado_at")
     .eq("periodo_id", periodoId)
     .eq("empleado_id", empleadoId)
+    .eq("tipo", "sueldo")
     .single();
   return data!;
 }
 
 async function abrirDetalle(page: Page, persona: Persona, etiqueta: string) {
-  await filaEstado(page, persona.nombre).getByRole("link", { name: formatCopy(te.detalleDe, { nombre: persona.nombre }) }).click();
-  const detalle = page.getByRole("dialog", { name: formatCopy(te.dialogo.title, { nombre: persona.nombre, periodo: etiqueta }) });
+  await filaEstado(page, persona.nombre).getByRole("link", { name: formatCopy(te.detalleDe, { tipo: SUELDO, nombre: persona.nombre }) }).click();
+  const detalle = page.getByRole("dialog", { name: formatCopy(te.dialogo.title, { tipo: SUELDO, nombre: persona.nombre, periodo: etiqueta }) });
   await expect(detalle).toBeVisible();
   return detalle;
 }
@@ -169,12 +164,12 @@ test("receipts journey: upload, publish, view, sign, status, replace, close, re-
 
   await test.step("1. the Admin creates a draft period, uploads both receipts and publishes", async () => {
     await admin.goto("/recibos");
-    const { anio, mes } = await mesLibre();
+    const { anio, mes } = await mesPasadoLibre();
     etiqueta = `${String(mes).padStart(2, "0")}/${anio}`;
-    await admin.getByRole("button", { name: tc.periodos.nuevo }).click();
+    await admin.getByTestId("fila-vistas").getByRole("button", { name: tc.periodos.nuevo }).click();
     const nuevo = admin.getByRole("dialog", { name: tc.nuevoPeriodo.title });
-    await nuevo.getByLabel(tc.nuevoPeriodo.mes).selectOption(String(mes));
     await nuevo.getByLabel(tc.nuevoPeriodo.anio).fill(String(anio));
+    await nuevo.getByLabel(tc.nuevoPeriodo.mes).selectOption(String(mes));
     await nuevo.getByRole("button", { name: tc.nuevoPeriodo.crear }).click();
     await expect(admin).toHaveURL(/\/recibos\?periodo=[0-9a-f-]{36}$/);
     periodoId = new URL(admin.url()).searchParams.get("periodo")!;
@@ -341,10 +336,13 @@ test("receipts journey: upload, publish, view, sign, status, replace, close, re-
     expect(log?.map((fila) => fila.accion)).toEqual(["creado", "publicado", "cerrado", "reabierto"]);
   });
 
-  await test.step("7. an upload with the DNI not found, Aceptar: the override is recorded and shown in the Detalle", async () => {
+  await test.step("7. an upload with another DNI, Aceptar: the override is recorded and shown in the Detalle", async () => {
     await subir(admin, beto.nombre, "11222333", "Carga con otro DNI");
-    const dni = admin.getByRole("dialog", { name: tc.dialogos.dniNoEncontrado.title });
-    await expect(dni.getByText(formatCopy(tc.dialogos.dniNoEncontrado.body, { nombre: beto.nombre }))).toBeVisible();
+    // CR-8: a labelled DNI that is not Beto's, on page 1.
+    const dni = admin.getByRole("dialog", { name: tc.dialogos.dniDistinto.title });
+    await expect(
+      dni.getByText(formatCopy(tc.dialogos.dniDistinto.body, { nombre: beto.nombre, paginas: formatCopy(tc.dialogos.paginasUna, { n: "1" }) })),
+    ).toBeVisible();
     await dni.getByRole("button", { name: tc.dialogos.aceptar }).click();
     const reemplazo = admin.getByRole("dialog", { name: tc.dialogos.reemplazo.title });
     await expect(reemplazo.getByText(formatCopy(tc.dialogos.reemplazo.firmado, { nombre: beto.nombre }))).toBeVisible();

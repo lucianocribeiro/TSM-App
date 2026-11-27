@@ -78,14 +78,14 @@ async function limpiar(recibos: string[], periodos: string[]) {
 }
 
 // The same definition, straight from the database with the service role.
-// Only Empleado owners count (RF-05, decision 1; AUD-06-01).
+// Empleado and Admin owners count (CR-8, D4), filtered in the query.
 async function contarConServicio(): Promise<number> {
   const { data, error } = await service
     .from("recibos")
     .select("empleado_id, recibo_periodos!inner(estado), profiles!recibos_empleado_id_fkey!inner(role)")
     .eq("estado", "pendiente")
     .in("recibo_periodos.estado", ["publicado", "cerrado"])
-    .eq("profiles.role", "empleado");
+    .in("profiles.role", ["empleado", "admin"]);
   if (error) throw new Error(error.message);
   return new Set((data ?? []).map((fila) => fila.empleado_id)).size;
 }
@@ -162,22 +162,29 @@ describe("cargarEstadoPeriodo (decision 6)", () => {
       const filas = resultado!.filas;
       const de = (id: string) => filas.find((f) => f.empleadoId === id);
 
-      expect(de(conNombre.id)).toMatchObject({ nombre: "Prueba Inventada", estado: "pendiente", inactiva: false, reciboId: pendiente, firmadoAt: null });
-      expect(de(aDesactivar.id)).toMatchObject({ nombre: "Baja Ficticia", estado: "pendiente", inactiva: true, reciboId: deBaja });
-      expect(de(sinNombre.id)).toMatchObject({
-        nombre: sinNombre.email,
+      // CR-8: each row lists its receipts; the Sueldo line comes first (also
+      // as "Sin recibo" when missing).
+      expect(de(conNombre.id)).toMatchObject({ nombre: "Prueba Inventada", estado: "pendiente", inactiva: false });
+      expect(de(conNombre.id)!.recibos).toEqual([{ tipo: "sueldo", reciboId: pendiente, estado: "pendiente", firmadoAt: null, cargadoAt: expect.any(String) }]);
+      expect(de(aDesactivar.id)).toMatchObject({ nombre: "Baja Ficticia", estado: "pendiente", inactiva: true });
+      expect(de(aDesactivar.id)!.recibos[0]).toMatchObject({ tipo: "sueldo", reciboId: deBaja });
+      expect(de(sinNombre.id)).toMatchObject({ nombre: sinNombre.email, estado: "firmado", inactiva: false });
+      expect(de(sinNombre.id)!.recibos[0]).toEqual({
+        tipo: "sueldo",
+        reciboId: firmado,
         estado: "firmado",
-        inactiva: false,
         firmadoAt: estado.fechaHoraCorta(fila!.firmado_at),
         cargadoAt: estado.fechaHoraCorta(fila!.cargado_at),
       });
-      expect(de(sinRecibo.id)).toMatchObject({ nombre: "Sin Recibo", estado: "sin_recibo", inactiva: false, reciboId: null });
+      expect(de(sinRecibo.id)).toMatchObject({ nombre: "Sin Recibo", estado: "sin_recibo", inactiva: false });
+      expect(de(sinRecibo.id)!.recibos).toEqual([{ tipo: "sueldo", reciboId: null, estado: "sin_recibo", firmadoAt: null, cargadoAt: null }]);
 
-      // Exactly the active Empleados plus the one deactivated account.
+      // Exactly the active accounts (Empleado and Admin, CR-8) plus the one
+      // deactivated account.
       const { count } = await service
         .from("profiles")
         .select("id", { count: "exact", head: true })
-        .eq("role", "empleado")
+        .in("role", ["empleado", "admin"])
         .eq("estado_cuenta", "activa");
       expect(filas).toHaveLength((count ?? 0) + 1);
       expect(new Set(filas.map((f) => f.empleadoId)).size).toBe(filas.length);
@@ -185,7 +192,7 @@ describe("cargarEstadoPeriodo (decision 6)", () => {
       expect(resultado!.conteos.firmado).toBe(1);
       expect(resultado!.conteos.pendiente).toBe(2);
       // Never a raw id on screen.
-      const ids = new Set(filas.flatMap((f) => [f.empleadoId, f.reciboId]));
+      const ids = new Set(filas.flatMap((f) => [f.empleadoId, ...f.recibos.map((r) => r.reciboId)]));
       for (const f of filas) expect(ids.has(f.nombre)).toBe(false);
     } finally {
       await limpiar(recibos, []);

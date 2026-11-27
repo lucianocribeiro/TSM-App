@@ -52,16 +52,26 @@ describe("firma_registrar", () => {
     expect(await firmas(beto.id)).toEqual(antes);
   });
 
-  it("an Admin, an inactive employee and anon cannot run it", async () => {
+  it("an inactive account and anon cannot run it", async () => {
     for (const [quien, cliente, id] of [
-      ["admin", admin.client, admin.id],
       ["inactivo", inactivo.porToken, inactivo.id],
       ["anon", anonClient(), randomUUID()],
     ] as const) {
       expect((await registrar(cliente, rutaFirma(id, 1))).error?.code, quien).toBe("42501");
     }
-    expect(await firmas(admin.id)).toEqual([]);
     expect(await firmas(inactivo.id)).toEqual([]);
+  });
+
+  // CR-8 (D4): an active Admin registers their own signature, never in
+  // another account's folder.
+  it("an Admin registers only their own versions", async () => {
+    const antesAna = await firmas(ana.id);
+    expect((await registrar(admin.client, rutaFirma(ana.id, 9))).error?.code).toBe("23514");
+    expect(await firmas(ana.id)).toEqual(antesAna);
+    const { data, error } = await registrar(admin.client, rutaFirma(admin.id, 1));
+    expect(error).toBeNull();
+    expect(data).toBe(1);
+    expect((await firmas(admin.id)).map((f) => [f.version, f.activa])).toEqual([[1, true]]);
   });
 });
 
@@ -160,12 +170,15 @@ describe("recibo_firmar", () => {
     expect(await firmarComo(ana.client, p.reciboId, p.nuevo)).toMatchObject({ data: null, error: null });
   });
 
-  it("an Admin, an inactive employee and anon cannot run it", async () => {
+  it("an inactive employee and anon cannot run it; an Admin cannot sign another account's receipt (CR-8)", async () => {
     const p = await preparado(ana);
-    for (const cliente of [admin.client, inactivo.porToken, anonClient()]) {
+    for (const cliente of [inactivo.porToken, anonClient()]) {
       expect((await firmarComo(cliente, p.reciboId, p.nuevo)).error?.code).toBe("42501");
     }
+    // An Admin acts only as an owner: another account's receipt is not found.
+    expect((await firmarComo(admin.client, p.reciboId, p.nuevo)).error).toMatchObject({ code: "P0002", hint: "recibo_ajeno" });
     expect((await recibo(p.reciboId)).estado).toBe("pendiente");
+    expect((await service.from("recibo_firmas").select("id").eq("recibo_id", p.reciboId)).data).toEqual([]);
   });
 });
 

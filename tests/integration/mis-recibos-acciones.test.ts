@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { copy } from "@/lib/copy/es-AR";
 import { copyMisRecibos } from "@/lib/copy/mis-recibos";
 import { leerPdfCrudo } from "../../e2e/pdf-crudo";
 import { pdfConTexto } from "../pdf-minimo";
@@ -236,11 +235,13 @@ describe("links", () => {
     expect(await acciones.firmarRecibo({ reciboId: r.id })).toEqual({ ok: false, error: e.noEncontrado });
   });
 
-  it("an Admin is refused before anything happens", async () => {
+  // CR-8 (D4): an Admin has Mis Recibos too, only as an owner.
+  it("an Admin gets another account's receipt as not found, and nothing happens", async () => {
     const r = await reciboPendiente(ana);
     como(admin);
-    expect(await acciones.firmarRecibo({ reciboId: r.id })).toEqual({ ok: false, error: copy.cuentas.errors.noAutorizado });
-    expect(await acciones.obtenerUrlRecibo({ reciboId: r.id, modo: "ver" })).toEqual({ ok: false, error: copy.cuentas.errors.noAutorizado });
+    expect(await acciones.firmarRecibo({ reciboId: r.id })).toEqual({ ok: false, error: e.noEncontrado });
+    como(admin);
+    expect(await acciones.obtenerUrlRecibo({ reciboId: r.id, modo: "ver" })).toEqual({ ok: false, error: e.noEncontrado });
     const { data } = await service.from("recibos").select("estado").eq("id", r.id).single();
     expect(data).toEqual({ estado: "pendiente" });
   });

@@ -10,6 +10,7 @@ import { copyRecibos } from "@/lib/copy/recibos";
 const mocks = vi.hoisted(() => ({
   descargar: vi.fn(),
   eliminar: vi.fn(),
+  eliminarVarios: vi.fn(),
   barrer: vi.fn(),
   urlSubida: vi.fn(),
   dni: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("./cliente-privilegiado", () => ({
   descargarRecibo: (...a: unknown[]) => mocks.descargar(...a),
   eliminarRecibo: (...a: unknown[]) => mocks.eliminar(...a),
+  eliminarRecibos: (...a: unknown[]) => mocks.eliminarVarios(...a),
   barrerHuerfanos: (...a: unknown[]) => mocks.barrer(...a),
   crearUrlSubidaReciboPrivilegiada: (...a: unknown[]) => mocks.urlSubida(...a),
 }));
@@ -29,7 +31,7 @@ vi.mock("./pdf-texto", () => ({
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 
-const { descartar, mensajeDeFuncion, motivoDeDni, prepararSubida, registrar } = await import("./carga");
+const { descartar, mensajeDeFuncion, motivoDeDni, prepararSubida, quitar, registrar } = await import("./carga");
 
 const e = copyRecibos.errors;
 const EMPLEADO = "22222222-2222-4222-8222-222222222222";
@@ -77,6 +79,7 @@ beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.descargar.mockResolvedValue({ ok: true, bytes: PDF, mimeType: "application/pdf" });
   mocks.eliminar.mockResolvedValue(true);
+  mocks.eliminarVarios.mockResolvedValue([]);
   mocks.barrer.mockResolvedValue({ ok: true, eliminados: 0 });
   mocks.dni.mockResolvedValue({ estado: "encontrado" });
   mocks.lugares.mockResolvedValue({ estado: "encontrado", lugares: [LUGAR, LUGAR] });
@@ -92,7 +95,13 @@ describe("error mapping", () => {
       ["transicion_invalida", e.transicionInvalida],
       ["periodo_cerrado", e.periodoCerrado],
       ["empleado_no_elegible", e.empleadoNoElegible],
+      ["sin_dni", e.sinDni],
+      ["periodo_futuro", e.periodoFuturo],
+      ["recibo_inexistente", e.reciboInexistente],
+      ["recibo_con_firma", e.quitarFirmado],
       ["conflicto_concurrente", e.conflicto],
+      // CR-8: the month rule is gone; an old hint is a generic error.
+      ["aguinaldo_mes_invalido", "generico"],
       ["archivo_repetido", "generico"],
       ["ruta_recibo_ajena", "generico"],
     ];
@@ -104,6 +113,8 @@ describe("error mapping", () => {
   it("maps the DNI check to the override motivo", () => {
     expect(motivoDeDni({ estado: "encontrado" })).toBeNull();
     expect(motivoDeDni({ estado: "no_encontrado" })).toEqual({ motivo: "dni_no_encontrado" });
+    // CR-8: another DNI on some page is the same motivo, with the pages.
+    expect(motivoDeDni({ estado: "dni_distinto", paginas: [2, 3] })).toEqual({ motivo: "dni_no_encontrado", paginas: [2, 3] });
     expect(motivoDeDni({ estado: "sin_dni" })).toEqual({ motivo: "sin_dni" });
     expect(motivoDeDni({ estado: "no_verificable", motivo: "tiempo_agotado" })).toEqual({ motivo: "no_verificable", detalle: "tiempo_agotado" });
   });
@@ -111,8 +122,9 @@ describe("error mapping", () => {
 
 describe("prepararSubida", () => {
   const destino = {
-    recibo_periodos: { data: { estado: "publicado", mes: 3 }, error: null },
+    recibo_periodos: { data: { estado: "publicado" }, error: null },
     profiles: { data: { role: "empleado", estado_cuenta: "activa" }, error: null },
+    legajos: { data: { dni: "12345678" }, error: null },
   };
 
   it("refuses a declared type or size before any read", async () => {
@@ -123,34 +135,33 @@ describe("prepararSubida", () => {
     expect(mocks.barrer).not.toHaveBeenCalled();
   });
 
-  it("refuses a closed period and a non-eligible account", async () => {
-    const cerrado = cliente({ ...destino, recibo_periodos: { data: { estado: "cerrado", mes: 3 }, error: null } });
+  it("refuses a closed period and an inactive account; an active Admin receives receipts too (CR-8)", async () => {
+    const cerrado = cliente({ ...destino, recibo_periodos: { data: { estado: "cerrado" }, error: null } });
     expect(await prepararSubida(cerrado.client, { ...input, tamano: 10, tipoArchivo: "application/pdf" })).toEqual({ ok: false, error: e.periodoCerrado });
-    const admin = cliente({ ...destino, profiles: { data: { role: "admin", estado_cuenta: "activa" }, error: null } });
-    expect(await prepararSubida(admin.client, { ...input, tamano: 10, tipoArchivo: "application/pdf" })).toEqual({ ok: false, error: e.empleadoNoElegible });
     const inactivo = cliente({ ...destino, profiles: { data: { role: "empleado", estado_cuenta: "inactiva" }, error: null } });
     expect(await prepararSubida(inactivo.client, { ...input, tamano: 10, tipoArchivo: "application/pdf" })).toEqual({ ok: false, error: e.empleadoNoElegible });
+    const adminInactivo = cliente({ ...destino, profiles: { data: { role: "admin", estado_cuenta: "inactiva" }, error: null } });
+    expect(await prepararSubida(adminInactivo.client, { ...input, tamano: 10, tipoArchivo: "application/pdf" })).toEqual({ ok: false, error: e.empleadoNoElegible });
+    mocks.urlSubida.mockResolvedValue({ ok: true, token: "tok", path: "x", url: "u" });
+    const admin = cliente({ ...destino, profiles: { data: { role: "admin", estado_cuenta: "activa" }, error: null } });
+    expect((await prepararSubida(admin.client, { ...input, tamano: 10, tipoArchivo: "application/pdf" })).ok).toBe(true);
   });
 
-  it("refuses an aguinaldo outside June and December before the sweep or any upload URL (CR-7)", async () => {
-    for (const mes of [1, 3, 5, 7, 11]) {
-      const { client } = cliente({ ...destino, recibo_periodos: { data: { estado: "publicado", mes }, error: null } });
-      expect(await prepararSubida(client, { ...input, tipo: "aguinaldo", tamano: 10, tipoArchivo: "application/pdf" }), String(mes)).toEqual({
-        ok: false,
-        error: e.aguinaldoMesInvalido,
-      });
+  it("refuses an account without a DNI in its legajo before the sweep or any upload URL (CR-8)", async () => {
+    for (const legajo of [{ data: { dni: null }, error: null }, { data: null, error: null }]) {
+      const { client } = cliente({ ...destino, legajos: legajo });
+      expect(await prepararSubida(client, { ...input, tamano: 10, tipoArchivo: "application/pdf" })).toEqual({ ok: false, error: e.sinDni });
     }
     expect(mocks.barrer).not.toHaveBeenCalled();
     expect(mocks.urlSubida).not.toHaveBeenCalled();
+  });
+
+  it("takes every type in any month (CR-8)", async () => {
     mocks.urlSubida.mockResolvedValue({ ok: true, token: "tok", path: "x", url: "u" });
-    for (const mes of [6, 12]) {
-      const { client } = cliente({ ...destino, recibo_periodos: { data: { estado: "publicado", mes }, error: null } });
-      const result = await prepararSubida(client, { ...input, tipo: "aguinaldo", tamano: 10, tipoArchivo: "application/pdf" });
-      expect(result.ok, String(mes)).toBe(true);
+    for (const tipo of ["sueldo", "vacaciones", "aguinaldo", "otro"] as const) {
+      const { client } = cliente(destino);
+      expect((await prepararSubida(client, { ...input, tipo, tamano: 10, tipoArchivo: "application/pdf" })).ok, tipo).toBe(true);
     }
-    // A sueldo receipt in any month, as before.
-    const marzo = cliente(destino);
-    expect((await prepararSubida(marzo.client, { ...input, tamano: 10, tipoArchivo: "application/pdf" })).ok).toBe(true);
   });
 
   it("sweeps, logs an incomplete sweep without paths, and returns a fresh owner-first path", async () => {
@@ -205,14 +216,32 @@ describe("registrar", () => {
     expect(mocks.eliminar).not.toHaveBeenCalled();
   });
 
-  it("registers an aguinaldo with its type, and maps the database month refusal (CR-7)", async () => {
-    const { client, llamadas } = cliente(base());
-    expect(await registrar(client, { ...input, tipo: "aguinaldo" })).toEqual({ ok: true, data: REGISTRADO });
-    expect(llamadas.rpc[0]).toEqual(["recibo_registrar", expect.objectContaining({ p_tipo: "aguinaldo" })]);
-    const fuera = cliente(base(), { data: null, error: { hint: "aguinaldo_mes_invalido" } });
-    expect(await registrar(fuera.client, { ...input, tipo: "aguinaldo" })).toEqual({ ok: false, error: e.aguinaldoMesInvalido });
+  it("registers each type with its type (CR-8); a database sin_dni refusal removes the file", async () => {
+    for (const tipo of ["vacaciones", "aguinaldo", "otro"] as const) {
+      const { client, llamadas } = cliente(base());
+      expect(await registrar(client, { ...input, tipo })).toEqual({ ok: true, data: REGISTRADO });
+      expect(llamadas.rpc[0]).toEqual(["recibo_registrar", expect.objectContaining({ p_tipo: tipo })]);
+    }
+    const sinDni = cliente(base(), { data: null, error: { hint: "sin_dni" } });
+    expect(await registrar(sinDni.client, input)).toEqual({ ok: false, error: e.sinDni });
     expect(mocks.eliminar).toHaveBeenCalledTimes(1);
-    expect(mensajeDeFuncion({ hint: "aguinaldo_mes_invalido" }, "x")).toBe(e.aguinaldoMesInvalido);
+  });
+
+  it("an account without a DNI is refused before the DNI check, and the file removed (CR-8)", async () => {
+    const { client, llamadas } = cliente(base({ legajos: { data: { dni: null }, error: null } }));
+    expect(await registrar(client, input)).toEqual({ ok: false, error: e.sinDni });
+    expect(mocks.dni).not.toHaveBeenCalled();
+    expect(mocks.eliminar).toHaveBeenCalledWith(PATH);
+    expect(llamadas.rpc).toEqual([]);
+  });
+
+  it("another DNI on some page asks with its pages; Aceptar records the dni_no_encontrado override (CR-8)", async () => {
+    mocks.dni.mockResolvedValue({ estado: "dni_distinto", paginas: [2] });
+    const { client, llamadas } = cliente(base());
+    expect(await registrar(client, input)).toEqual({ ok: true, data: { estado: "confirmar_dni", motivo: "dni_no_encontrado", paginas: [2] } });
+    expect(llamadas.rpc).toEqual([]);
+    expect(await registrar(client, { ...input, confirmarDni: "dni_no_encontrado" })).toEqual({ ok: true, data: REGISTRADO });
+    expect(llamadas.rpc[0]).toEqual(["recibo_registrar", expect.objectContaining({ p_override_motivo: "dni_no_encontrado" })]);
   });
 
   it("does not check the signature spot while a question is pending or after a refusal", async () => {
@@ -310,5 +339,39 @@ describe("descartar", () => {
     expect(await descartar(enUso.client, input)).toEqual({ ok: false, error: e.accionFallo });
     expect(await descartar(enUso.client, { ...input, empleadoId: PERIODO })).toEqual({ ok: false, error: e.accionFallo });
     expect(mocks.eliminar).not.toHaveBeenCalled();
+  });
+});
+
+describe("quitar (CR-8)", () => {
+  const RECIBO = "66666666-6666-4666-8666-666666666666";
+  const HISTORIAL = `${EMPLEADO}/${PERIODO}/55555555-5555-4555-8555-555555555555.pdf`;
+
+  it("removes the receipt in the database first, then every returned file", async () => {
+    const { client, llamadas } = cliente({}, { data: [PATH, HISTORIAL], error: null });
+    expect(await quitar(client, RECIBO)).toEqual({ ok: true });
+    expect(llamadas.rpc).toEqual([["recibo_quitar", { p_recibo_id: RECIBO }]]);
+    expect(mocks.eliminarVarios.mock.calls).toEqual([[[PATH, HISTORIAL]]]);
+  });
+
+  it("a refusal removes no file and maps the hint", async () => {
+    for (const [hint, mensaje] of [
+      ["recibo_con_firma", e.quitarFirmado],
+      ["periodo_cerrado", e.periodoCerrado],
+      ["recibo_inexistente", e.reciboInexistente],
+      [null, e.quitarFallo],
+    ] as const) {
+      const { client } = cliente({}, { data: null, error: { code: "55000", hint } });
+      expect(await quitar(client, RECIBO), String(hint)).toEqual({ ok: false, error: mensaje });
+    }
+    expect(mocks.eliminarVarios).not.toHaveBeenCalled();
+  });
+
+  it("files left behind are a partial error, never a success, logged with the paths only", async () => {
+    mocks.eliminarVarios.mockResolvedValue([HISTORIAL]);
+    const { client } = cliente({}, { data: [PATH, HISTORIAL], error: null });
+    expect(await quitar(client, RECIBO)).toEqual({ ok: false, error: e.quitarParcial });
+    const registro = vi.mocked(console.error).mock.calls.flat().map(String).join(" ");
+    expect(registro).toContain(HISTORIAL);
+    expect(registro).not.toContain(RECIBO);
   });
 });

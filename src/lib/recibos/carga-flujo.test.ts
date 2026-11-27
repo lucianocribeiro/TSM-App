@@ -18,6 +18,17 @@ describe("pasoSiguiente", () => {
   });
 });
 
+describe("pasoSiguiente: another DNI on some page (CR-8)", () => {
+  it("keeps the page numbers for the warning; the confirmation is the same motivo", () => {
+    const paso = pasoSiguiente({ estado: "confirmar_dni", motivo: "dni_no_encontrado", paginas: [2] });
+    expect(paso).toEqual({ tipo: "dialogo_dni", motivo: "dni_no_encontrado", paginas: [2] });
+    expect(responder({}, paso, true)).toEqual({ confirmarDni: "dni_no_encontrado" });
+    expect(responder({}, paso, false)).toBe("descartar");
+    // An empty list is no page warning.
+    expect(pasoSiguiente({ estado: "confirmar_dni", motivo: "dni_no_encontrado", paginas: [] })).toEqual({ tipo: "dialogo_dni", motivo: "dni_no_encontrado" });
+  });
+});
+
 describe("pasoSiguiente: the signature spot notice (CR-6)", () => {
   it("asks for the notice when the spot was not found or the text could not be read", () => {
     expect(pasoSiguiente({ estado: "registrado", reciboId: "r", lugarFirma: "no_encontrado" })).toEqual({ tipo: "listo", reciboId: "r", avisoLugarFirma: true });

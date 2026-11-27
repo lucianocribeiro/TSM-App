@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { copy } from "../src/lib/copy/es-AR";
 import { formatCopy } from "../src/lib/copy/format";
 import { copyRecibos } from "../src/lib/copy/recibos";
+import { copyTiposRecibo } from "../src/lib/copy/tipos-recibo";
 import { adminNuevo, registro } from "./datos";
 import { loginAs } from "./helpers";
 import { archivoReemplazado, firmadoConServicio, mesAleatorio, periodoPublicado, reciboEnPeriodo } from "./recibos-datos";
@@ -21,6 +22,7 @@ const cuentas = registro();
 test.afterAll(cuentas.limpiar);
 
 const marca = () => randomUUID().slice(0, 6);
+const SUELDO = copyTiposRecibo.completo.sueldo;
 
 async function empleado(etiqueta: string, nombres: string, apellido: string) {
   const user = await createE2EUser(`estado-${etiqueta}`);
@@ -64,7 +66,11 @@ test("Admin: states, counts, filters, the detail with evidence and history, and 
   await expect(fila(page, beto.nombre).getByTestId("firmado-at")).toHaveText(/^Firmado el \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/);
   await expect(fila(page, caro.nombre)).toHaveAttribute("data-estado", "sin_recibo");
   await expect(fila(page, caro.nombre).getByRole("link")).toHaveCount(0);
-  await expect(page.getByTestId("conteo-estado")).toContainText(/^Firmados: 1 · Pendientes: 1 · Sin recibo: \d+$/);
+  await expect(page.getByTestId("conteo-estado")).toContainText(/^Sueldo · Firmados: 1 · Pendientes: 1 · Sin recibo: \d+$/);
+  // Only Sueldo receipts here: no line for another type.
+  await expect(page.getByTestId("conteo-estado-tipo")).toHaveCount(0);
+  // CR-8: Admins have receipts too, so this Admin is a row as well.
+  await expect(fila(page, `Admin Estado ${m}`)).toHaveAttribute("data-estado", "sin_recibo");
   await expect(page.getByTestId("banner-borrador-estado")).toHaveCount(0);
 
   // The frozen header covers neither the filters nor the first row.
@@ -90,8 +96,8 @@ test("Admin: states, counts, filters, the detail with evidence and history, and 
   await expect(fila(page, ana.nombre)).toBeVisible();
 
   // Detalle of the signed receipt: evidence and the signature image.
-  await fila(page, beto.nombre).getByRole("link", { name: formatCopy(t.detalleDe, { nombre: beto.nombre }) }).click();
-  const detalleBeto = page.getByRole("dialog", { name: formatCopy(t.dialogo.title, { nombre: beto.nombre, periodo: etiqueta }) });
+  await fila(page, beto.nombre).getByRole("link", { name: formatCopy(t.detalleDe, { tipo: SUELDO, nombre: beto.nombre }) }).click();
+  const detalleBeto = page.getByRole("dialog", { name: formatCopy(t.dialogo.title, { tipo: SUELDO, nombre: beto.nombre, periodo: etiqueta }) });
   await expect(detalleBeto).toBeVisible();
   await expect(detalleBeto.getByTestId("detalle-firma")).toContainText(formatCopy(t.dialogo.firma.versionValor, { version: "1" }));
   await expect(detalleBeto.getByTestId("detalle-firma-imagen")).toBeVisible();
@@ -103,8 +109,8 @@ test("Admin: states, counts, filters, the detail with evidence and history, and 
   await expect(page).toHaveURL(new RegExp(`/recibos/estado\\?periodo=${periodo.id}$`));
 
   // Detalle of the pending receipt: no signature yet, one replaced file.
-  await fila(page, ana.nombre).getByRole("link", { name: formatCopy(t.detalleDe, { nombre: ana.nombre }) }).click();
-  const detalleAna = page.getByRole("dialog", { name: formatCopy(t.dialogo.title, { nombre: ana.nombre, periodo: etiqueta }) });
+  await fila(page, ana.nombre).getByRole("link", { name: formatCopy(t.detalleDe, { tipo: SUELDO, nombre: ana.nombre }) }).click();
+  const detalleAna = page.getByRole("dialog", { name: formatCopy(t.dialogo.title, { tipo: SUELDO, nombre: ana.nombre, periodo: etiqueta }) });
   await expect(detalleAna.getByTestId("detalle-firma")).toContainText(t.dialogo.firma.sinFirma);
   await expect(detalleAna.getByTestId("detalle-actual")).toContainText(`Admin Estado ${m}`);
   const reemplazo = detalleAna.getByRole("listitem", { name: formatCopy(t.dialogo.reemplazos.item, { n: "1" }) });

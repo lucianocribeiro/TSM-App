@@ -47,8 +47,8 @@ describe("decidirAcceso: order of checks", () => {
     expect(decidirAcceso(input("/legajos", sesion({ rol: "admin" })))).toEqual({ accion: "seguir", contarActividad: true });
   });
 
-  it("an employee-only route (F2-05): an Admin goes home, an Empleado goes on", () => {
-    expect(decidirAcceso(input("/mis-recibos", sesion({ rol: "admin" })))).toEqual({ accion: "redirigir", a: "/mi-legajo" });
+  it("Mis Recibos (CR-8): an Admin and an Empleado both go on (own receipts only)", () => {
+    expect(decidirAcceso(input("/mis-recibos", sesion({ rol: "admin" })))).toEqual({ accion: "seguir", contarActividad: true });
     expect(decidirAcceso(input("/mis-recibos", sesion()))).toEqual({ accion: "seguir", contarActividad: true });
     expect(decidirAcceso(input("/mis-recibos", null))).toEqual({ accion: "redirigir", a: "/login?volver=%2Fmis-recibos" });
   });

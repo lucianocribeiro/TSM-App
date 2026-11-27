@@ -292,6 +292,8 @@ describe("account state at the database (GAP-01)", () => {
       recibo_periodo_crear: { esperado: "42501", llamar: (c) => c.rpc("recibo_periodo_crear", { p_anio: 2099, p_mes: 1 }) },
       recibo_periodo_publicar: { esperado: "42501", llamar: (c) => c.rpc("recibo_periodo_publicar", { p_periodo_id: randomUUID() }) },
       recibo_periodo_reabrir: { esperado: "42501", llamar: (c) => c.rpc("recibo_periodo_reabrir", { p_periodo_id: randomUUID() }) },
+      // CR-8: Quitar checks for an active Admin first.
+      recibo_quitar: { esperado: "42501", llamar: (c) => c.rpc("recibo_quitar", { p_recibo_id: randomUUID() }) },
       recibo_registrar: {
         esperado: "42501",
         llamar: (c, x) =>

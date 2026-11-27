@@ -310,7 +310,7 @@ describe("employee actions with another employee's ids", () => {
 // Item 12: the wrong role, refused before any I/O
 // ---------------------------------------------------------------------------
 describe("the wrong role is refused before any I/O", () => {
-  it("an Empleado calling every Admin receipt action, and an Admin calling every Mis Recibos action, get only the guard's reads", async () => {
+  it("an Empleado calling every Admin receipt action gets only the guard's reads", async () => {
     const r = await reciboConPdf(ana);
     const firma = await nuevaFirmaConImagen(service, ana.id);
     const p = r.periodoId;
@@ -318,44 +318,66 @@ describe("the wrong role is refused before any I/O", () => {
 
     // Valid input for each, so only the role can refuse it.
     const deAdmin: Record<string, () => Promise<unknown>> = {
-      crearPeriodoRecibos: () => recibos.crearPeriodoRecibos({ anio: 2100, mes: 12 }),
+      crearPeriodoRecibos: () => recibos.crearPeriodoRecibos({ anio: 2001, mes: 1 }),
       publicarPeriodoRecibos: () => recibos.publicarPeriodoRecibos({ periodoId: p }),
       cerrarPeriodoRecibos: () => recibos.cerrarPeriodoRecibos({ periodoId: p }),
       reabrirPeriodoRecibos: () => recibos.reabrirPeriodoRecibos({ periodoId: p }),
       prepararSubidaRecibo: () => recibos.prepararSubidaRecibo({ periodoId: p, empleadoId: ana.id, tipo: "sueldo", tamano: 1024, tipoArchivo: "application/pdf" }),
       registrarRecibo: () => recibos.registrarRecibo({ periodoId: p, empleadoId: ana.id, tipo: "sueldo", path: r.path, confirmarReemplazo: true }),
       descartarSubidaRecibo: () => recibos.descartarSubidaRecibo({ periodoId: p, empleadoId: ana.id, path: r.path }),
+      quitarRecibo: () => recibos.quitarRecibo({ reciboId: r.id }),
       obtenerUrlReciboAdmin: () => recibos.obtenerUrlReciboAdmin({ reciboId: r.id }),
       obtenerUrlArchivoReciboAdmin: () => estadoFirmas.obtenerUrlArchivoReciboAdmin({ origen: "actual", id: r.id, modo: "descargar" }),
       obtenerUrlFirmaAdmin: () => estadoFirmas.obtenerUrlFirmaAdmin({ firmaId: firma.id }),
     };
-    const deEmpleado: Record<string, () => Promise<unknown>> = {
-      prepararSubidaFirma: () => misRecibos.prepararSubidaFirma({ tamano: 2048, tipo: "image/png" }),
-      registrarFirma: () => misRecibos.registrarFirma({ path: rutaFirma(admin.id, 1) }),
-      descartarSubidaFirma: () => misRecibos.descartarSubidaFirma({ path: rutaFirma(admin.id, 1) }),
-      obtenerUrlRecibo: () => misRecibos.obtenerUrlRecibo({ reciboId: r.id, modo: "ver" }),
-      obtenerUrlMiFirma: () => misRecibos.obtenerUrlMiFirma({}),
-      firmarRecibo: () => misRecibos.firmarRecibo({ reciboId: r.id }),
-    };
-    // Every exported action of the three modules is in one of the lists.
+    // Every exported Admin action is in the list.
     const exportadas = (modulo: object) => Object.keys(modulo).filter((k) => typeof (modulo as Record<string, unknown>)[k] === "function");
     expect([...exportadas(recibos), ...exportadas(estadoFirmas)].sort()).toEqual(Object.keys(deAdmin).sort());
-    expect(exportadas(misRecibos).sort()).toEqual(Object.keys(deEmpleado).sort());
 
-    for (const [quien, acciones] of [
-      [ana, deAdmin],
-      [admin, deEmpleado],
-    ] as const) {
-      for (const [nombre, llamar] of Object.entries(acciones)) {
-        const { resultado, pasos } = await comoTrazado(quien, llamar);
-        expect(resultado, nombre).toEqual(noAutorizado);
-        expect(pasos, nombre).toEqual(GUARDIA);
-      }
+    for (const [nombre, llamar] of Object.entries(deAdmin)) {
+      const { resultado, pasos } = await comoTrazado(ana, llamar);
+      expect(resultado, nombre).toEqual(noAutorizado);
+      expect(pasos, nombre).toEqual(GUARDIA);
     }
 
     expect({ recibo: await fila(r.id), periodo: (await service.from("recibo_periodos").select("*").eq("id", p).single()).data }).toEqual(antes);
     expect(await existe(RECIBOS_BUCKET, r.path)).toBe(true);
+  });
+
+  // CR-8 (D4): an Admin has Mis Recibos too, as an owner only. Another
+  // account's receipt or signature path gets the answer of a missing one,
+  // and nothing changes.
+  it("an Admin calling every Mis Recibos action on another account's data reaches nothing of it", async () => {
+    const r = await reciboConPdf(ana);
+    const firmaAna = await nuevaFirmaConImagen(service, ana.id);
+    const antes = { recibo: await fila(r.id), archivo: await existe(RECIBOS_BUCKET, r.path), firma: await existe(FIRMAS_BUCKET, firmaAna.path) };
+    const ajena = rutaFirma(ana.id, 99);
+
+    const deDueno: Record<string, [() => Promise<unknown>, unknown]> = {
+      prepararSubidaFirma: [() => misRecibos.prepararSubidaFirma({ tamano: 0, tipo: "image/png" }), { ok: false, error: me.firmaVacia }],
+      registrarFirma: [() => misRecibos.registrarFirma({ path: ajena }), { ok: false, error: me.firmaFallo }],
+      descartarSubidaFirma: [() => misRecibos.descartarSubidaFirma({ path: firmaAna.path }), { ok: false, error: me.accionFallo }],
+      obtenerUrlRecibo: [() => misRecibos.obtenerUrlRecibo({ reciboId: r.id, modo: "ver" }), { ok: false, error: me.noEncontrado }],
+      obtenerUrlMiFirma: [() => misRecibos.obtenerUrlMiFirma({}), { ok: true, data: null }],
+      firmarRecibo: [() => misRecibos.firmarRecibo({ reciboId: r.id }), { ok: false, error: me.noEncontrado }],
+    };
+    const exportadas = Object.keys(misRecibos).filter((k) => typeof (misRecibos as Record<string, unknown>)[k] === "function");
+    expect(exportadas.sort()).toEqual(Object.keys(deDueno).sort());
+
+    for (const [nombre, [llamar, esperado]] of Object.entries(deDueno)) {
+      const { resultado, pasos } = await comoTrazado(admin, llamar);
+      expect(resultado, nombre).toEqual(esperado);
+      expect(pasos.slice(0, 2), nombre).toEqual(GUARDIA);
+    }
+    // The same answer as a nonexistent receipt, with the same reads.
+    const inexistente = await comoTrazado(admin, () => misRecibos.obtenerUrlRecibo({ reciboId: randomUUID(), modo: "ver" }));
+    const ajeno = await comoTrazado(admin, () => misRecibos.obtenerUrlRecibo({ reciboId: r.id, modo: "ver" }));
+    expect(ajeno).toEqual(inexistente);
+
+    expect({ recibo: await fila(r.id), archivo: await existe(RECIBOS_BUCKET, r.path), firma: await existe(FIRMAS_BUCKET, firmaAna.path) }).toEqual(antes);
     expect((await service.from("firmas_empleado").select("id").eq("empleado_id", admin.id)).data).toEqual([]);
+    expect((await service.from("recibo_firmas").select("id").eq("recibo_id", r.id)).data).toEqual([]);
+    expect(await listarMisRecibos(admin.client, admin.id)).toEqual([]);
   });
 });
 
@@ -368,7 +390,7 @@ describe("a draft period, through the Mis Recibos reads and actions", () => {
     cuentas.push(carlos.id);
     const r = await reciboConPdf(carlos, "borrador");
     try {
-      expect(await listarMisRecibos(carlos.client)).toEqual([]);
+      expect(await listarMisRecibos(carlos.client, carlos.id)).toEqual([]);
       expect(await contarMisPendientes(carlos.client)).toBe(0);
       const inexistente = await comoTrazado(carlos, () => misRecibos.obtenerUrlRecibo({ reciboId: randomUUID(), modo: "ver" }));
       const ver = await comoTrazado(carlos, () => misRecibos.obtenerUrlRecibo({ reciboId: r.id, modo: "ver" }));
@@ -379,7 +401,7 @@ describe("a draft period, through the Mis Recibos reads and actions", () => {
 
       // Published, the same reads see it: the checks above are not vacuous.
       await ponerEstadoPeriodo(service, r.periodoId, "publicado", admin.id);
-      expect((await listarMisRecibos(carlos.client))?.map((x) => x.id)).toEqual([r.id]);
+      expect((await listarMisRecibos(carlos.client, carlos.id))?.map((x) => x.id)).toEqual([r.id]);
       expect(await contarMisPendientes(carlos.client)).toBe(1);
       expect(urlDe((await comoTrazado(carlos, () => misRecibos.obtenerUrlRecibo({ reciboId: r.id, modo: "ver" }))).resultado)).toContain(
         `/object/sign/${RECIBOS_BUCKET}/`,

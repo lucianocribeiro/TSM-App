@@ -16,17 +16,20 @@ describe("getNavItems", () => {
     expect(misRecibos).toMatchObject({ badge: "3", ariaLabel: "Mis Recibos, 3 pendientes de firma" });
     expect(getNavItems("empleado", { misRecibosPendientes: 1 })[1].ariaLabel).toBe("Mis Recibos, 1 pendiente de firma");
     expect(getNavItems("empleado", { misRecibosPendientes: 0 })[1].badge).toBeUndefined();
-    expect(getNavItems("admin", { misRecibosPendientes: 3 }).some((item) => item.badge)).toBe(false);
+    // CR-8: an Admin's own receipts, the same counter.
+    const delAdmin = getNavItems("admin", { misRecibosPendientes: 3 });
+    expect(delAdmin.filter((item) => item.badge).map((item) => [item.href, item.badge])).toEqual([["/mis-recibos", "3"]]);
   });
 
-  it("shows Mi Legajo, Legajos, Aprobaciones, Recibos, Usuarios and Configuración to an admin, numbered in order", () => {
+  it("shows Mi Legajo, Mis Recibos (CR-8), Legajos, Aprobaciones, Recibos, Usuarios and Configuración to an admin, numbered in order", () => {
     expect(getNavItems("admin")).toEqual([
       { href: "/mi-legajo", label: copy.nav.miLegajo, number: "01" },
-      { href: "/legajos", label: copy.nav.legajos, number: "02" },
-      { href: "/aprobaciones", label: copy.nav.aprobaciones, number: "03" },
-      { href: "/recibos", label: copy.nav.recibos, number: "04" },
-      { href: "/usuarios", label: copy.nav.usuarios, number: "05" },
-      { href: "/configuracion", label: copy.nav.configuracion, number: "06" },
+      { href: "/mis-recibos", label: copy.nav.misRecibos, number: "02" },
+      { href: "/legajos", label: copy.nav.legajos, number: "03" },
+      { href: "/aprobaciones", label: copy.nav.aprobaciones, number: "04" },
+      { href: "/recibos", label: copy.nav.recibos, number: "05" },
+      { href: "/usuarios", label: copy.nav.usuarios, number: "06" },
+      { href: "/configuracion", label: copy.nav.configuracion, number: "07" },
     ]);
   });
 });

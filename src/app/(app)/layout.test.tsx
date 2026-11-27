@@ -130,9 +130,13 @@ describe("Mis Recibos counter", () => {
     expect(item?.badge).toBeUndefined();
   });
 
-  it("never reads it for an Admin or during the forced password change", async () => {
+  it("gives an active Admin their own count too (CR-8)", async () => {
     state.user = user(activa, "admin");
-    expect(await itemDe()).toBeUndefined();
+    expect(await itemDe()).toMatchObject({ badge: "2", ariaLabel: expect.stringContaining("2") });
+    expect(state.contarMisPendientes).toHaveBeenCalledTimes(1);
+  });
+
+  it("never reads it during the forced password change", async () => {
     state.user = user({ estadoCuenta: "activa", debeCambiarPassword: true });
     state.pathname = "/cambiar-password";
     await render();

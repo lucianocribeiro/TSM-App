@@ -22,6 +22,7 @@ const {
   armarFilas,
   contarEstados,
   contarTipo,
+  conteosDeOtrosTipos,
   estadoFirmaDe,
   fechaHoraCorta,
   mapaDeNombres,
@@ -80,6 +81,10 @@ describe("download name", () => {
     );
     expect(nombreArchivoRecibo({ apellido: "Gómez", mes: 6, anio: 2026, tipo: "sueldo" })).toBe("Recibo-Gomez-06-2026.pdf");
     expect(nombreArchivoRecibo({ apellido: null, mes: 6, anio: 2026, tipo: "aguinaldo" })).toBe("Recibo-Aguinaldo-06-2026.pdf");
+    // CR-8: the four types, in any month.
+    expect(nombreArchivoRecibo({ apellido: "Gómez", mes: 2, anio: 2026, tipo: "vacaciones" })).toBe("Recibo-Gomez-Vacaciones-02-2026.pdf");
+    expect(nombreArchivoRecibo({ apellido: "Gómez", mes: 3, anio: 2026, tipo: "aguinaldo" })).toBe("Recibo-Gomez-Aguinaldo-03-2026.pdf");
+    expect(nombreArchivoRecibo({ apellido: "Gómez", mes: 4, anio: 2026, tipo: "otro", reemplazo: 1 })).toBe("Recibo-Gomez-Otro-04-2026-reemplazado-1.pdf");
     expect(nombreArchivoRecibo({ apellido: "Muñoz D'Alessandro", mes: 11, anio: 2026 })).toBe("Recibo-Munoz-D-Alessandro-11-2026.pdf");
     expect(nombreArchivoRecibo({ apellido: '  "Pérez/../x"  ', mes: 1, anio: 2027 })).toBe("Recibo-Perez-x-01-2027.pdf");
     for (const nombre of [nombreArchivoRecibo({ apellido: "Ñandú 漢字 €", mes: 12, anio: 2026 })]) {
@@ -113,7 +118,7 @@ describe("armarFilas (decision 6)", () => {
     empleado: string,
     estadoRecibo: "pendiente" | "firmado",
     firmado: string | null = null,
-    tipo: "sueldo" | "aguinaldo" = "sueldo",
+    tipo: "sueldo" | "vacaciones" | "aguinaldo" | "otro" = "sueldo",
   ) => ({
     id,
     empleado_id: empleado,
@@ -129,58 +134,58 @@ describe("armarFilas (decision 6)", () => {
       [recibo("r-b", B, "firmado", "2026-11-12T18:30:00Z"), recibo("r-c", C, "pendiente")],
       new Set([C]),
       [persona(A, "Ana", "Zapata"), persona(B, "Beto", "Álvarez"), persona(C, "Caro", "Medina")],
-      11,
     );
-    expect(filas.map((f) => [f.nombre, f.estado, f.inactiva, f.firmadoAt])).toEqual([
+    expect(filas.map((f) => [f.nombre, f.estado, f.inactiva, f.recibos[0].firmadoAt])).toEqual([
       ["Beto Álvarez", "firmado", false, "12/11/2026 15:30"],
       ["Caro Medina", "pendiente", true, null],
       ["Ana Zapata", "sin_recibo", false, null],
     ]);
-    expect(filas.find((f) => f.estado === "sin_recibo")).toMatchObject({ reciboId: null, cargadoAt: null });
-    expect(filas.find((f) => f.nombre === "Caro Medina")).toMatchObject({ reciboId: "r-c", cargadoAt: "10/11/2026 10:00" });
+    expect(filas.find((f) => f.estado === "sin_recibo")?.recibos).toEqual([
+      { tipo: "sueldo", reciboId: null, estado: "sin_recibo", firmadoAt: null, cargadoAt: null },
+    ]);
+    expect(filas.find((f) => f.nombre === "Caro Medina")?.recibos[0]).toMatchObject({ reciboId: "r-c", cargadoAt: "10/11/2026 10:00" });
     expect(contarEstados(filas)).toEqual({ firmado: 1, pendiente: 1, sin_recibo: 1 });
   });
 
   it("a deactivated account without a receipt is not listed", () => {
-    expect(armarFilas([A], [], new Set([C]), [persona(A, "Ana", "Gómez")], 11).map((f) => f.empleadoId)).toEqual([A]);
+    expect(armarFilas([A], [], new Set([C]), [persona(A, "Ana", "Gómez")]).map((f) => f.empleadoId)).toEqual([A]);
   });
 
   it("the shown name is never an id", () => {
-    const filas = armarFilas([SIN_DATOS], [], new Set(), [], 11);
+    const filas = armarFilas([SIN_DATOS], [], new Set(), []);
     expect(filas[0].nombre).toBe(copyRecibos.usuarioNoDisponible);
   });
 
-  it("CR-7: a month without aguinaldo has one type per row; an aguinaldo row is never read there", () => {
-    const filas = armarFilas([A], [recibo("r-a", A, "pendiente")], new Set(), [persona(A, "Ana", "Gómez")], 3);
-    expect(filas[0].recibos.map((r) => r.tipo)).toEqual(["sueldo"]);
-    expect(contarTipo(filas, "aguinaldo")).toEqual({ firmado: 0, pendiente: 0, sin_recibo: 0 });
-  });
-
-  it("CR-7: June and December rows have both types; a missing aguinaldo is sin_recibo; counts per type; the row fields are the sueldo ones", () => {
+  it("CR-8: Sueldo always first (Sin recibo when missing), then the other receipts present, in type order; counts per type", () => {
     const filas = armarFilas(
       [A, B],
       [
-        recibo("s-a", A, "firmado", "2026-06-30T18:30:00Z"),
-        recibo("g-a", A, "pendiente", null, "aguinaldo"),
-        recibo("s-b", B, "pendiente"),
+        recibo("o-a", A, "pendiente", null, "otro"),
+        recibo("s-a", A, "firmado", "2026-03-30T18:30:00Z"),
+        recibo("v-a", A, "firmado", "2026-03-31T18:30:00Z", "vacaciones"),
+        recibo("v-b", B, "pendiente", null, "vacaciones"),
       ],
       new Set(),
       [persona(A, "Ana", "Gómez"), persona(B, "Beto", "Pérez")],
-      6,
     );
     expect(filas.map((f) => f.recibos.map((r) => [r.tipo, r.estado, r.reciboId]))).toEqual([
       [
         ["sueldo", "firmado", "s-a"],
-        ["aguinaldo", "pendiente", "g-a"],
+        ["vacaciones", "firmado", "v-a"],
+        ["otro", "pendiente", "o-a"],
       ],
       [
-        ["sueldo", "pendiente", "s-b"],
-        ["aguinaldo", "sin_recibo", null],
+        ["sueldo", "sin_recibo", null],
+        ["vacaciones", "pendiente", "v-b"],
       ],
     ]);
-    expect(filas[0]).toMatchObject({ estado: "firmado", reciboId: "s-a", firmadoAt: "30/06/2026 15:30" });
-    expect(contarTipo(filas, "sueldo")).toEqual({ firmado: 1, pendiente: 1, sin_recibo: 0 });
-    expect(contarTipo(filas, "aguinaldo")).toEqual({ firmado: 0, pendiente: 1, sin_recibo: 1 });
+    expect(filas.map((f) => f.estado)).toEqual(["firmado", "sin_recibo"]);
+    expect(contarTipo(filas, "sueldo")).toEqual({ firmado: 1, pendiente: 0, sin_recibo: 1 });
+    // Only the types present, in type order; no aguinaldo line.
+    expect(conteosDeOtrosTipos(filas)).toEqual([
+      { tipo: "vacaciones", firmados: 1, pendientes: 1 },
+      { tipo: "otro", firmados: 0, pendientes: 1 },
+    ]);
   });
 });
 
@@ -279,6 +284,8 @@ describe("contarEmpleadosConRecibosSinFirmar", () => {
     expect(registro).toContainEqual(["from", "recibos"]);
     expect(registro).toContainEqual(["eq", "estado", "pendiente"]);
     expect(registro).toContainEqual(["in", "recibo_periodos.estado", ["publicado", "cerrado"]]);
+    // CR-8: Empleado and Admin owners, filtered in the query.
+    expect(registro).toContainEqual(["in", "profiles.role", ["empleado", "admin"]]);
     expect(registro.filter((r) => r[0] === "range")).toEqual([
       ["range", 0, estado.PAGINA - 1],
       ["range", estado.PAGINA, 2 * estado.PAGINA - 1],
@@ -291,7 +298,7 @@ describe("contarEmpleadosConRecibosSinFirmar", () => {
   });
 });
 
-describe("only Empleado receipt owners (RF-05, decision 1; AUD-06-01)", () => {
+describe("Empleado and Admin receipt owners (CR-8, D4; filtered in the query)", () => {
   // An in-memory query double that honours eq / in on plain and embedded
   // ("profiles.role") columns, ordering and ranges, like the database does.
   type Fila = Record<string, unknown>;
@@ -343,18 +350,20 @@ describe("only Empleado receipt owners (RF-05, decision 1; AUD-06-01)", () => {
     ],
   });
 
-  it("a receipt owned by a non-Empleado is not an extra row; a deactivated Empleado still is (tagged)", async () => {
+  it("an active Admin is a row like any account; a deactivated Empleado with a receipt still is (tagged)", async () => {
     mocks.createClient.mockResolvedValue(clienteEnMemoria(tablas()));
     const resultado = await estado.cargarEstadoPeriodo(PERIODO);
     expect(resultado?.filas.map((f) => [f.empleadoId, f.inactiva])).toEqual([
       [A, false],
       [C, true],
+      [ADMIN, false],
     ]);
-    expect(resultado?.conteos).toEqual({ firmado: 0, pendiente: 2, sin_recibo: 0 });
+    expect(resultado?.conteos).toEqual({ firmado: 0, pendiente: 3, sin_recibo: 0 });
+    expect(resultado?.conteosTipos).toEqual([]);
   });
 
-  it("a receipt owned by a non-Empleado is not counted on the card", async () => {
+  it("an Admin's pending receipt counts on the card too", async () => {
     mocks.createClient.mockResolvedValue(clienteEnMemoria(tablas()));
-    await expect(estado.contarEmpleadosConRecibosSinFirmar()).resolves.toBe(2);
+    await expect(estado.contarEmpleadosConRecibosSinFirmar()).resolves.toBe(3);
   });
 });

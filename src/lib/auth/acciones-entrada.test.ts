@@ -206,6 +206,7 @@ const e = {
   recibosSubida: copyRecibos.errors.subidaFallo,
   recibosRegistro: copyRecibos.errors.registroFallo,
   recibosVer: copyRecibos.errors.verFallo,
+  recibosQuitar: copyRecibos.errors.quitarFallo,
   estadoVer: copyRecibos.estado.errors.verFallo,
   estadoFirma: copyRecibos.estado.errors.firmaFallo,
   misFirma: copyMisRecibos.errors.firmaFallo,
@@ -357,8 +358,9 @@ const CASOS: Caso[] = [
     { periodoId: ID, empleadoId: EMPLEADO, tipo: "sueldo", tamano: 1024, tipoArchivo: "application/pdf" },
     [
       ...raiz({ periodoId: ID, empleadoId: EMPLEADO, tipo: "sueldo", tamano: 1024, tipoArchivo: "application/pdf" }),
-      // CR-7: the receipt type is one of the enum.
+      // CR-7, CR-8: the receipt type is one of the four of the enum.
       { periodoId: ID, empleadoId: EMPLEADO, tipo: "liquidacion", tamano: 1024, tipoArchivo: "application/pdf" },
+      { periodoId: ID, empleadoId: EMPLEADO, tipo: "Vacaciones", tamano: 1024, tipoArchivo: "application/pdf" },
     ],
     e.recibosSubida,
   ),
@@ -384,6 +386,8 @@ const CASOS: Caso[] = [
     e.recibosAccion,
   ),
   caso("app/(app)/recibos/actions.ts#obtenerUrlReciboAdmin", "admin", recibos.obtenerUrlReciboAdmin, { reciboId: ID }, raiz({ reciboId: ID }), e.recibosVer),
+  // CR-8 (D2).
+  caso("app/(app)/recibos/actions.ts#quitarRecibo", "admin", recibos.quitarRecibo, { reciboId: ID }, raiz({ reciboId: ID }), e.recibosQuitar),
 
   // Estado de firmas (F2-06)
   caso(
@@ -472,7 +476,7 @@ describe("strict inputs", () => {
     const claves = [...CASOS.map((c) => c.clave), ...EXENTAS].sort();
     expect(new Set(claves).size).toBe(claves.length);
     expect(claves).toEqual(inventario);
-    expect(inventario).toHaveLength(55);
+    expect(inventario).toHaveLength(56);
   });
 
   describe.each(CASOS.map((c) => [c.clave, c] as const))("%s", (_clave, c) => {

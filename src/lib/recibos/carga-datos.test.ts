@@ -28,41 +28,40 @@ describe("Carga de recibos rows", () => {
   });
 });
 
-describe("Carga de recibos rows per receipt type (CR-7)", () => {
-  const personas = [persona("a", "Ana", "Álvarez"), persona("b", "Beto", "Benítez")];
+describe("Carga de recibos rows per receipt (CR-8)", () => {
+  const conDni = (p: ReturnType<typeof persona>, dni = true) => ({ ...p, conDni: dni });
+  const personas = [conDni(persona("a", "Ana", "Álvarez")), conDni(persona("b", "Beto", "Benítez")), conDni(persona("c", "Carla", "Cruz"))];
   const recibos = [
+    { id: "o-a", empleado_id: "a", estado: "pendiente" as const, tipo: "otro" as const },
     { id: "s-a", empleado_id: "a", estado: "firmado" as const, tipo: "sueldo" as const },
-    { id: "g-a", empleado_id: "a", estado: "pendiente" as const, tipo: "aguinaldo" as const },
+    { id: "v-a", empleado_id: "a", estado: "pendiente" as const, tipo: "vacaciones" as const },
     { id: "s-b", empleado_id: "b", estado: "pendiente" as const, tipo: "sueldo" as const },
   ];
 
-  it("June and December: two slots per employee, sueldo first, each with its own state", () => {
-    for (const mes of [6, 12]) {
-      expect(armarFilasCarga(personas, recibos, mes).map((f) => [f.nombre, f.recibos])).toEqual([
+  it("one line per existing receipt, in type order; the dropdown offers only the free types, Sueldo first", () => {
+    const filas = armarFilasCarga(personas, recibos, new Set(["v-a"]));
+    expect(filas.map((f) => [f.nombre, f.recibos, f.disponibles])).toEqual([
+      [
+        "Ana Álvarez",
         [
-          "Ana Álvarez",
-          [
-            { tipo: "sueldo", estado: "firmado", reciboId: "s-a" },
-            { tipo: "aguinaldo", estado: "cargado", reciboId: "g-a" },
-          ],
+          { tipo: "sueldo", estado: "firmado", reciboId: "s-a", conFirma: true },
+          // Pending now, signed before a replacement: still conFirma (no Quitar).
+          { tipo: "vacaciones", estado: "cargado", reciboId: "v-a", conFirma: true },
+          { tipo: "otro", estado: "cargado", reciboId: "o-a", conFirma: false },
         ],
-        [
-          "Beto Benítez",
-          [
-            { tipo: "sueldo", estado: "cargado", reciboId: "s-b" },
-            { tipo: "aguinaldo", estado: "sin_recibo", reciboId: null },
-          ],
-        ],
-      ]);
-    }
+        ["aguinaldo"],
+      ],
+      ["Beto Benítez", [{ tipo: "sueldo", estado: "cargado", reciboId: "s-b", conFirma: false }], ["vacaciones", "aguinaldo", "otro"]],
+      // No receipt: no line ("Sin recibo"), every type free, Sueldo first.
+      ["Carla Cruz", [], ["sueldo", "vacaciones", "aguinaldo", "otro"]],
+    ]);
   });
 
-  it("other months: one sueldo slot, as before", () => {
-    for (const mes of [1, 5, 7, 11]) {
-      expect(armarFilasCarga(personas, recibos.filter((r) => r.tipo === "sueldo"), mes).map((f) => f.recibos)).toEqual([
-        [{ tipo: "sueldo", estado: "firmado", reciboId: "s-a" }],
-        [{ tipo: "sueldo", estado: "cargado", reciboId: "s-b" }],
-      ]);
-    }
+  it("an account without a DNI in its legajo is flagged (no upload controls)", () => {
+    const filas = armarFilasCarga([conDni(persona("a", "Ana", "Álvarez"), false), personas[1]], []);
+    expect(filas.map((f) => [f.nombre, f.sinDni])).toEqual([
+      ["Ana Álvarez", true],
+      ["Beto Benítez", false],
+    ]);
   });
 });
