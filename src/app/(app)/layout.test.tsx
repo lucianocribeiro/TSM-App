@@ -9,6 +9,8 @@ const state = vi.hoisted(() => ({
   pathname: "/mi-legajo" as string | null,
   contarPendientes: vi.fn(async (): Promise<number | null> => 3),
   contarMisPendientes: vi.fn(async (): Promise<number> => 2),
+  // CR-10: whether the caller is excluded from payslips (null: read failed).
+  excluida: vi.fn(async (): Promise<boolean | null> => false),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -26,6 +28,7 @@ vi.mock("./AppShell", () => ({ AppShell: () => null }));
 vi.mock("@/lib/aprobaciones/bandeja-datos", () => ({ contarPendientes: () => state.contarPendientes() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/recibos/mis-recibos-datos", () => ({ contarMisPendientes: () => state.contarMisPendientes() }));
+vi.mock("@/lib/recibos/exclusiones", () => ({ cuentaExcluida: () => state.excluida() }));
 
 const { default: AppLayout } = await import("./layout");
 
@@ -134,6 +137,27 @@ describe("Mis Recibos counter", () => {
     state.user = user(activa, "admin");
     expect(await itemDe()).toMatchObject({ badge: "2", ariaLabel: expect.stringContaining("2") });
     expect(state.contarMisPendientes).toHaveBeenCalledTimes(1);
+  });
+
+  it("CR-10: an account excluded from payslips has no Mis Recibos item and no count", async () => {
+    state.user = user(activa);
+    state.excluida.mockImplementation(async () => true);
+    try {
+      expect(await itemDe()).toBeUndefined();
+      expect(state.contarMisPendientes).not.toHaveBeenCalled();
+    } finally {
+      state.excluida.mockImplementation(async () => false);
+    }
+  });
+
+  it("CR-10: a failed exclusion read keeps the item (it only hides a menu link)", async () => {
+    state.user = user(activa);
+    state.excluida.mockImplementation(async () => null);
+    try {
+      expect(await itemDe()).toMatchObject({ badge: "2" });
+    } finally {
+      state.excluida.mockImplementation(async () => false);
+    }
   });
 
   it("never reads it during the forced password change", async () => {

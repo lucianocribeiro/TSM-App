@@ -104,6 +104,29 @@ export type CopyRecibos = {
   };
   // The two views of /recibos (F2-06, decision 5).
   vistas: { label: string; carga: string; estado: string };
+  // CR-10: Configuración → Recibos de sueldo (who receives payslips).
+  inclusion: {
+    kicker: string;
+    title: string;
+    intro: string;
+    // The two views of Configuración.
+    vistas: { label: string; listas: string; recibos: string };
+    tabla: { label: string; nombre: string; rol: string; switch: string; vacio: string };
+    roles: { empleado: string; admin: string };
+    // {nombre}: the switch's accessible name.
+    switchDe: string;
+    estados: { incluida: string; excluida: string };
+    confirmarExcluir: { title: string; body: string; confirmar: string };
+    avisos: { incluida: string; excluida: string; sinCambio: string };
+    guardando: string;
+    errors: {
+      cuentaConRecibos: string;
+      cuentaInexistente: string;
+      cuentaExcluida: string;
+      cambioFallo: string;
+      listaFallo: string;
+    };
+  };
   // CR-9: "Descargar todos" in Estado de firmas (the period's ZIP).
   descargarTodos: {
     boton: string;
@@ -376,6 +399,40 @@ export const copyRecibos: CopyRecibos = {
     tipoRecibo: "Tipo de recibo: {tipo}.",
   },
   vistas: { label: "Vistas de recibos", carga: "Carga", estado: "Estado de firmas" },
+  inclusion: {
+    kicker: "Configuración",
+    title: "Recibos de sueldo",
+    intro: "Elegí qué cuentas reciben recibo de sueldo. Las cuentas nuevas lo reciben por defecto.",
+    vistas: { label: "Secciones de Configuración", listas: "Listas", recibos: "Recibos de sueldo" },
+    tabla: {
+      label: "Cuentas que reciben recibo de sueldo",
+      nombre: "Cuenta",
+      rol: "Rol",
+      switch: "Recibe recibo",
+      vacio: "No hay cuentas activas.",
+    },
+    roles: { empleado: "Empleado", admin: "Admin" },
+    switchDe: "Recibe recibo: {nombre}",
+    estados: { incluida: "Recibe recibo", excluida: "No recibe recibo" },
+    confirmarExcluir: {
+      title: "Excluir de Recibos",
+      body: "¿Excluir a {nombre} de Recibos? No va a tener fila en la carga de recibos.",
+      confirmar: "Excluir",
+    },
+    avisos: {
+      incluida: "{nombre} vuelve a recibir recibo de sueldo.",
+      excluida: "{nombre} ya no recibe recibo de sueldo.",
+      sinCambio: "No hubo cambios: la cuenta ya estaba así.",
+    },
+    guardando: "Guardando…",
+    errors: {
+      cuentaConRecibos: "Esta cuenta tiene recibos y no puede ser excluida.",
+      cuentaInexistente: "No encontramos la cuenta activa. Actualizá la página.",
+      cuentaExcluida: "Esta cuenta no recibe recibo de sueldo. Incluila desde Configuración → Recibos de sueldo para cargarle recibos.",
+      cambioFallo: "No pudimos guardar el cambio. Probá de nuevo.",
+      listaFallo: "No pudimos cargar las cuentas. Actualizá la página para volver a intentar.",
+    },
+  },
   descargarTodos: {
     boton: "Descargar todos",
     preparando: "Preparando el ZIP…",

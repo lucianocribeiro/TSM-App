@@ -294,6 +294,11 @@ describe("account state at the database (GAP-01)", () => {
       recibo_periodo_reabrir: { esperado: "42501", llamar: (c) => c.rpc("recibo_periodo_reabrir", { p_periodo_id: randomUUID() }) },
       // CR-8: Quitar checks for an active Admin first.
       recibo_quitar: { esperado: "42501", llamar: (c) => c.rpc("recibo_quitar", { p_recibo_id: randomUUID() }) },
+      // CR-10: who receives payslips; checks for an active Admin first.
+      recibo_inclusion_cambiar: {
+        esperado: "42501",
+        llamar: (c, x) => c.rpc("recibo_inclusion_cambiar", { p_cuenta_id: x.victima.id, p_incluir: false }),
+      },
       recibo_registrar: {
         esperado: "42501",
         llamar: (c, x) =>

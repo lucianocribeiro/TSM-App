@@ -156,6 +156,17 @@ describe("prepararSubida", () => {
     expect(mocks.urlSubida).not.toHaveBeenCalled();
   });
 
+  it("refuses an account excluded from payslips before the sweep or any upload URL (CR-10)", async () => {
+    const { client } = cliente({ ...destino, recibo_exclusiones: { data: { cuenta_id: EMPLEADO }, error: null } });
+    expect(await prepararSubida(client, { ...input, tamano: 10, tipoArchivo: "application/pdf" })).toEqual({
+      ok: false,
+      error: copyRecibos.inclusion.errors.cuentaExcluida,
+    });
+    expect(mocks.barrer).not.toHaveBeenCalled();
+    expect(mocks.urlSubida).not.toHaveBeenCalled();
+    expect(mensajeDeFuncion({ hint: "cuenta_excluida" }, "x")).toBe(copyRecibos.inclusion.errors.cuentaExcluida);
+  });
+
   it("takes every type in any month (CR-8)", async () => {
     mocks.urlSubida.mockResolvedValue({ ok: true, token: "tok", path: "x", url: "u" });
     for (const tipo of ["sueldo", "vacaciones", "aguinaldo", "otro"] as const) {

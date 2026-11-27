@@ -7,6 +7,7 @@ import { getSessionUser } from "@/lib/auth/session";
 import { copy } from "@/lib/copy/es-AR";
 import { MENU_COOKIE, parseEstadoMenu } from "@/lib/nav/menu";
 import { getNavItems } from "@/lib/nav/nav";
+import { cuentaExcluida } from "@/lib/recibos/exclusiones";
 import { contarMisPendientes } from "@/lib/recibos/mis-recibos-datos";
 import { createClient } from "@/lib/supabase/server";
 import { parseTheme, THEME_COOKIE } from "@/lib/theme/theme";
@@ -52,13 +53,17 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   // The Mis Recibos counter (RF-23): any active account past the forced
   // password change (CR-8: Admins have receipts too); the count is the
   // caller's own (the function filters by auth.uid()).
-  const conRecibos = cuenta.estadoCuenta === "activa" && !cuenta.debeCambiarPassword;
+  // CR-10: an account excluded from payslips has no Mis Recibos item and no
+  // count (its own exclusion row, under RLS; a failed read keeps the item).
+  const activaSinCambio = cuenta.estadoCuenta === "activa" && !cuenta.debeCambiarPassword;
+  const excluida = activaSinCambio ? (await cuentaExcluida(await createClient(), user.id)) === true : false;
+  const conRecibos = activaSinCambio && !excluida;
   const misRecibosPendientes = conRecibos ? await contarMisPendientes(await createClient()) : 0;
 
   return (
     <AppShell
       // No navigation until the temporary password is changed.
-      navItems={cuenta.debeCambiarPassword ? [] : getNavItems(user.role, { misRecibosPendientes })}
+      navItems={cuenta.debeCambiarPassword ? [] : getNavItems(user.role, { misRecibosPendientes, misRecibos: !excluida })}
       showCambiarPassword={!cuenta.debeCambiarPassword}
       userEmail={user.email}
       roleLabel={copy.auth.roles[user.role]}

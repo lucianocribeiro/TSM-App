@@ -80,6 +80,9 @@ export function cuentaErrorMessage(error: DbError): string {
       return errors.emailConfirmacionNoCoincide;
     case "historial_otras_cuentas":
       return errors.historialEnOtrasCuentas;
+    // TSM-CR10-FIX-01: exclusions, their log or removed receipts name it.
+    case "cuenta_con_historial_recibos":
+      return errors.historialRecibos;
   }
   // Receipts (F2-02): every foreign key from the receipt tables to profiles
   // is ON DELETE RESTRICT, so purging an account with a receipt, signature or

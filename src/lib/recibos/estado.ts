@@ -10,6 +10,7 @@ import { fechaYHora } from "@/lib/format/fecha";
 import type { Database } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
 import { nombreVisible } from "./carga-datos";
+import { cuentasExcluidas } from "./exclusiones";
 import { ordenarPersonas, parteAscii } from "./personas";
 import { crearUrlFirmadaFirma, crearUrlFirmadaRecibo } from "./signed-url";
 import { ordenTipo, TIPOS_RECIBO, type TipoRecibo } from "./tipo-recibo";
@@ -232,7 +233,7 @@ export async function cargarEstadoPeriodo(periodoId: string): Promise<EstadoPeri
   const client = await createClient();
   // Empleado and Admin accounts take part in receipts (CR-8, D4): the
   // owner's role is filtered in the query itself.
-  const [periodo, perfiles, recibos] = await Promise.all([
+  const [periodo, perfiles, recibos, excluidas] = await Promise.all([
     client.from("recibo_periodos").select("id").eq("id", periodoId).maybeSingle(),
     client.from("profiles").select("id").in("role", [...ROLES_CON_RECIBOS]).eq("estado_cuenta", "activa"),
     client
@@ -240,11 +241,15 @@ export async function cargarEstadoPeriodo(periodoId: string): Promise<EstadoPeri
       .select("id, empleado_id, tipo, estado, firmado_at, cargado_at, profiles!recibos_empleado_id_fkey!inner(role, estado_cuenta)")
       .eq("periodo_id", periodoId)
       .in("profiles.role", [...ROLES_CON_RECIBOS]),
+    cuentasExcluidas(client),
   ]);
-  if (periodo.error || !periodo.data || perfiles.error || recibos.error) return null;
-  const activos = (perfiles.data ?? []).map((perfil) => perfil.id);
+  if (periodo.error || !periodo.data || perfiles.error || recibos.error || !excluidas) return null;
+  // CR-10: an excluded account is not a row (it has no receipts by rule, so
+  // it never counts as Sin recibo).
+  const activos = (perfiles.data ?? []).map((perfil) => perfil.id).filter((id) => !excluidas.has(id));
   const activosSet = new Set(activos);
-  const filasRecibo = recibos.data ?? [];
+  // Nor are its receipts (none exist by rule; a stray one stays out too).
+  const filasRecibo = (recibos.data ?? []).filter((recibo) => !excluidas.has(recibo.empleado_id));
 
   // Accounts with a receipt here that are not active now (tagged).
   const otros = [...new Set(filasRecibo.map((r) => r.empleado_id).filter((id) => !activosSet.has(id)))];
@@ -419,6 +424,9 @@ export async function cargarDetalleRecibo(reciboId: string): Promise<DetalleReci
 export async function contarEmpleadosConRecibosSinFirmar(): Promise<number | null> {
   if (!(await sessionWithRole("admin"))) return null;
   const client = await createClient();
+  // CR-10: excluded accounts never count (they have no receipts by rule).
+  const excluidas = await cuentasExcluidas(client);
+  if (!excluidas) return null;
   const empleados = new Set<string>();
   for (let desde = 0; ; desde += PAGINA) {
     const { data, error } = await client
@@ -430,7 +438,7 @@ export async function contarEmpleadosConRecibosSinFirmar(): Promise<number | nul
       .order("id", { ascending: true })
       .range(desde, desde + PAGINA - 1);
     if (error) return null;
-    for (const fila of data ?? []) empleados.add(fila.empleado_id);
+    for (const fila of data ?? []) if (!excluidas.has(fila.empleado_id)) empleados.add(fila.empleado_id);
     if ((data ?? []).length < PAGINA) return empleados.size;
   }
 }

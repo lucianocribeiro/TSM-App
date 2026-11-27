@@ -624,6 +624,78 @@ export type Database = {
         }
         Relationships: []
       }
+      recibo_exclusiones: {
+        Row: {
+          cuenta_id: string
+          excluida_en: string
+          excluida_por: string
+        }
+        Insert: {
+          cuenta_id: string
+          excluida_en?: string
+          excluida_por: string
+        }
+        Update: {
+          cuenta_id?: string
+          excluida_en?: string
+          excluida_por?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recibo_exclusiones_cuenta_id_fkey"
+            columns: ["cuenta_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recibo_exclusiones_excluida_por_fkey"
+            columns: ["excluida_por"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      recibo_exclusiones_historial: {
+        Row: {
+          accion: Database["public"]["Enums"]["recibo_inclusion_accion"]
+          cambiado_en: string
+          cambiado_por: string
+          cuenta_id: string
+          id: string
+        }
+        Insert: {
+          accion: Database["public"]["Enums"]["recibo_inclusion_accion"]
+          cambiado_en?: string
+          cambiado_por: string
+          cuenta_id: string
+          id?: string
+        }
+        Update: {
+          accion?: Database["public"]["Enums"]["recibo_inclusion_accion"]
+          cambiado_en?: string
+          cambiado_por?: string
+          cuenta_id?: string
+          id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recibo_exclusiones_historial_cambiado_por_fkey"
+            columns: ["cambiado_por"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recibo_exclusiones_historial_cuenta_id_fkey"
+            columns: ["cuenta_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       recibo_firmas: {
         Row: {
           empleado_id: string
@@ -1219,6 +1291,10 @@ export type Database = {
         }
         Returns: string
       }
+      recibo_inclusion_cambiar: {
+        Args: { p_cuenta_id: string; p_incluir: boolean }
+        Returns: boolean
+      }
       recibo_periodo_cerrar: {
         Args: { p_periodo_id: string }
         Returns: undefined
@@ -1317,6 +1393,7 @@ export type Database = {
         | "union_convivencial"
       estado_laboral: "activo" | "en_prueba"
       recibo_estado: "pendiente" | "firmado"
+      recibo_inclusion_accion: "incluir" | "excluir"
       recibo_override_motivo: "dni_no_encontrado" | "no_verificable" | "sin_dni"
       recibo_periodo_accion: "creado" | "publicado" | "cerrado" | "reabierto"
       recibo_periodo_estado: "borrador" | "publicado" | "cerrado"
@@ -1492,6 +1569,7 @@ export const Constants = {
       ],
       estado_laboral: ["activo", "en_prueba"],
       recibo_estado: ["pendiente", "firmado"],
+      recibo_inclusion_accion: ["incluir", "excluir"],
       recibo_override_motivo: [
         "dni_no_encontrado",
         "no_verificable",

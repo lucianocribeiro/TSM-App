@@ -34,6 +34,23 @@ describe("getNavItems", () => {
   });
 });
 
+describe("getNavItems: accounts excluded from payslips (CR-10)", () => {
+  it("hides Mis Recibos (and its count) for an excluded account, Empleado or Admin; the rest is unchanged", () => {
+    for (const rol of ["empleado", "admin"] as const) {
+      const items = getNavItems(rol, { misRecibosPendientes: 3, misRecibos: false });
+      expect(items.map((item) => item.href)).not.toContain("/mis-recibos");
+      expect(items.some((item) => item.badge)).toBe(false);
+      expect(items[0]).toMatchObject({ href: "/mi-legajo", number: "01" });
+    }
+    expect(getNavItems("empleado", { misRecibos: true }).map((item) => item.href)).toContain("/mis-recibos");
+  });
+
+  it("Configuración (and so Recibos de sueldo) is in the Admin menu only", () => {
+    expect(getNavItems("empleado").map((item) => item.href)).not.toContain("/configuracion");
+    expect(getNavItems("admin").map((item) => item.href)).toContain("/configuracion");
+  });
+});
+
 describe("isActivePath", () => {
   it("matches the route and its children only", () => {
     expect(isActivePath("/legajos", "/legajos")).toBe(true);

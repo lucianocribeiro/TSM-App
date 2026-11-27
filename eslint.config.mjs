@@ -55,6 +55,11 @@ const recibosAdmin = [
       "**/recibos/descarga-zip",
       "@/lib/recibos/zip",
       "**/recibos/zip",
+      // CR-10: who receives payslips (Configuración → Recibos de sueldo).
+      "@/lib/recibos/inclusion",
+      "@/lib/recibos/inclusion-*",
+      "**/recibos/inclusion",
+      "**/recibos/inclusion-*",
     ],
     message: recibosAdminMessage,
   },

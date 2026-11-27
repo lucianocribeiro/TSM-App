@@ -6,6 +6,7 @@ import { copyRecibos } from "@/lib/copy/recibos";
 import type { Database } from "@/lib/supabase/database.types";
 import type { Confirmaciones, DetalleNoVerificable, MotivoDni, ResultadoRegistro } from "./carga-flujo";
 import { barrerHuerfanos, crearUrlSubidaReciboPrivilegiada, descargarRecibo, eliminarRecibo, eliminarRecibos } from "./cliente-privilegiado";
+import { cuentaExcluida } from "./exclusiones";
 import { buildReciboPath, parseReciboPath } from "./paths";
 import { ubicarLugaresFirma, verificarDniEnPdf, type ResultadoDni } from "./pdf-texto";
 import { crearUrlFirmadaRecibo } from "./signed-url";
@@ -49,6 +50,8 @@ export function mensajeDeFuncion(error: ErrorFuncion, porDefecto: string): strin
       return e.empleadoNoElegible;
     case "sin_dni":
       return e.sinDni;
+    case "cuenta_excluida":
+      return copyRecibos.inclusion.errors.cuentaExcluida;
     case "periodo_futuro":
       return e.periodoFuturo;
     case "conflicto_concurrente":
@@ -110,13 +113,16 @@ async function estadoPeriodo(client: Client, periodoId: string): Promise<EstadoP
 
 // CR-8 (decision D4): every active account, Empleado or Admin, receives
 // receipts, but only with a DNI in its legajo (the database refuses it too).
-async function destinatario(client: Client, empleadoId: string): Promise<"elegible" | "no_elegible" | "sin_dni" | null> {
-  const [perfil, legajo] = await Promise.all([
+// CR-10: and not excluded from payslips.
+async function destinatario(client: Client, empleadoId: string): Promise<"elegible" | "no_elegible" | "sin_dni" | "excluida" | null> {
+  const [perfil, legajo, excluida] = await Promise.all([
     client.from("profiles").select("role, estado_cuenta").eq("id", empleadoId).maybeSingle(),
     client.from("legajos").select("dni").eq("profile_id", empleadoId).maybeSingle(),
+    cuentaExcluida(client, empleadoId),
   ]);
-  if (perfil.error || legajo.error) return null;
+  if (perfil.error || legajo.error || excluida === null) return null;
   if (!perfil.data || !["empleado", "admin"].includes(perfil.data.role) || perfil.data.estado_cuenta !== "activa") return "no_elegible";
+  if (excluida) return "excluida";
   return legajo.data?.dni ? "elegible" : "sin_dni";
 }
 
@@ -149,6 +155,7 @@ async function destinoInvalido(client: Client, input: { periodoId: string; emple
   if (periodo === "cerrado") return e.periodoCerrado;
   if (cuenta === "no_elegible") return e.empleadoNoElegible;
   if (cuenta === "sin_dni") return e.sinDni;
+  if (cuenta === "excluida") return copyRecibos.inclusion.errors.cuentaExcluida;
   return null;
 }
 
