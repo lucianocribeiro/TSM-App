@@ -283,3 +283,133 @@ $$;
 
 revoke execute on function public.recibo_registrar(uuid, uuid, public.recibo_tipo, text, integer, boolean, public.recibo_override_motivo) from public, anon;
 grant execute on function public.recibo_registrar(uuid, uuid, public.recibo_tipo, text, integer, boolean, public.recibo_override_motivo) to authenticated;
+
+
+-- ---------------------------------------------------------------------------
+-- Account purge: typed refusal for receipts history (TSM-CR10-FIX-01)
+-- ---------------------------------------------------------------------------
+-- As in 20261011225419_exportaciones.sql, with one more refusal before any
+-- delete: an account named in recibo_exclusiones, recibo_exclusiones_historial
+-- (as the account or the author) or recibo_quitados (CR-8, as the owner or
+-- the author) is refused with 55000 cuenta_con_historial_recibos, instead of
+-- the raw 23503 the ON DELETE RESTRICT foreign keys would raise. Same
+-- signature, SECURITY DEFINER, search_path and check order; create or
+-- replace keeps the grants.
+create or replace function public.purgar_cuenta(p_profile_id uuid, p_email_confirmacion text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  cuenta public.profiles%rowtype;
+  email_cuenta text;
+  target_legajo uuid;
+  admins_activos integer;
+  resumen jsonb;
+begin
+  if not public.is_admin() then
+    raise exception 'Only an admin can purge accounts' using errcode = '42501';
+  end if;
+  if p_profile_id = auth.uid() then
+    raise exception 'An account cannot be purged by itself'
+      using errcode = '55000', hint = 'cuenta_propia';
+  end if;
+
+  perform 1
+  from public.profiles as p
+  where p.role = 'admin' and p.estado_cuenta = 'activa'
+  order by p.id
+  for update;
+
+  -- The caller may have lost Admin rights, or been purged, while waiting.
+  if not public.is_admin() then
+    raise exception 'Only an admin can purge accounts' using errcode = '42501';
+  end if;
+
+  select * into cuenta from public.profiles where id = p_profile_id for update;
+  if not found then
+    raise exception 'Account not found' using errcode = 'P0002';
+  end if;
+
+  -- Exact match: no trimming, no case folding.
+  select u.email into email_cuenta from auth.users as u where u.id = p_profile_id;
+  if email_cuenta is null or email_cuenta is distinct from p_email_confirmacion then
+    raise exception 'The confirmation email does not match'
+      using errcode = '55000', hint = 'email_no_coincide';
+  end if;
+
+  if cuenta.role = 'admin' and cuenta.estado_cuenta = 'activa' then
+    select pg_catalog.count(*) into admins_activos
+    from public.profiles as p
+    where p.role = 'admin' and p.estado_cuenta = 'activa';
+    if admins_activos <= 1 then
+      raise exception 'The last active admin cannot be purged'
+        using errcode = '55000', hint = 'ultimo_admin';
+    end if;
+  end if;
+
+  select l.id into target_legajo from public.legajos as l where l.profile_id = p_profile_id;
+
+  -- Other accounts' history, the lists' history or the export log names this
+  -- account: it must stay.
+  if exists (
+      select 1 from public.legajo_documentos as d
+      where (d.uploaded_by = p_profile_id or d.revisado_por = p_profile_id)
+        and d.legajo_id is distinct from target_legajo
+    )
+    or exists (
+      select 1 from public.solicitudes_cambio as s
+      where (s.revisado_por = p_profile_id or s.solicitado_por = p_profile_id)
+        and s.legajo_id is distinct from target_legajo
+    )
+    or exists (
+      select 1 from public.cuenta_eventos as e
+      where e.actor_id = p_profile_id and e.profile_id <> p_profile_id
+    )
+    or exists (
+      select 1 from public.catalogo_eventos as c
+      where c.actor_id = p_profile_id
+    )
+    or exists (
+      select 1 from public.exportaciones as x
+      where x.actor_id = p_profile_id
+    )
+  then
+    raise exception 'The account is named in other accounts'' history'
+      using errcode = '55000', hint = 'historial_otras_cuentas';
+  end if;
+
+  -- CR-10: the receipts history this account is part of, as the account or
+  -- as the author (exclusions and their log, CR-10; removed receipts, CR-8):
+  -- kept, so the account stays (a typed refusal instead of the foreign-key
+  -- error at the profile delete).
+  if exists (
+      select 1 from public.recibo_exclusiones as x
+      where x.cuenta_id = p_profile_id or x.excluida_por = p_profile_id
+    )
+    or exists (
+      select 1 from public.recibo_exclusiones_historial as h
+      where h.cuenta_id = p_profile_id or h.cambiado_por = p_profile_id
+    )
+    or exists (
+      select 1 from public.recibo_quitados as q
+      where q.empleado_id = p_profile_id or q.quitado_por = p_profile_id
+    )
+  then
+    raise exception 'The account has receipts history'
+      using errcode = '55000', hint = 'cuenta_con_historial_recibos';
+  end if;
+
+  resumen := pg_catalog.jsonb_build_object(
+    'documentos', (select pg_catalog.count(*) from public.legajo_documentos as d where d.legajo_id = target_legajo),
+    'hijos', (select pg_catalog.count(*) from public.legajo_hijos as h where h.legajo_id = target_legajo),
+    'solicitudes', (select pg_catalog.count(*) from public.solicitudes_cambio as s where s.legajo_id = target_legajo),
+    'eventos', (select pg_catalog.count(*) from public.cuenta_eventos as e where e.profile_id = p_profile_id)
+  );
+
+  delete from public.profiles where id = p_profile_id;
+
+  return resumen;
+end;
+$$;

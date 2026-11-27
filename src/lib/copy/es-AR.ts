@@ -581,6 +581,8 @@ export type Copy = {
       emailConfirmacionNoCoincide: string;
       historialEnOtrasCuentas: string;
       tieneRecibos: string;
+      // TSM-CR10-FIX-01: named in the receipts history (exclusions, removed receipts).
+      historialRecibos: string;
       accionFallo: string;
     };
   };
@@ -1372,6 +1374,7 @@ export const copy = {
         "Esta cuenta figura en el historial de otras cuentas y no se puede purgar. Desactivala en su lugar.",
       tieneRecibos:
         "No se puede purgar la cuenta porque tiene recibos de sueldo cargados. Desactivala en su lugar.",
+      historialRecibos: "Esta cuenta tiene historial en Recibos y no se puede purgar.",
       accionFallo: "No pudimos completar la acción. Intentá de nuevo.",
     },
   },
