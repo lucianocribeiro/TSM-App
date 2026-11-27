@@ -99,6 +99,10 @@ export function EstadoFirmasScreen({ periodos, periodo, estado, listaFallo, deta
                 tone={periodo.estado === "publicado" ? "active" : "secondary"}
                 className="self-start sm:mb-2.5 sm:self-auto"
               />
+              <DescargarTodos
+                periodo={periodo}
+                conRecibos={filas.some((fila) => fila.recibos.some((recibo) => recibo.reciboId !== null))}
+              />
             </Panel>
             {periodo.estado === "borrador" ? (
               <Banner tone="attention">
@@ -210,6 +214,69 @@ function EnlaceDetalle({ href, onAbrir, nombre, tipo }: { href: string | null; o
     >
       {te.detalle}
     </Link>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// "Descargar todos" (CR-9): the period's ZIP, from the route handler. The
+// page stays; the file is saved with the ZIP name.
+// ---------------------------------------------------------------------------
+function DescargarTodos({ periodo, conRecibos }: { periodo: PeriodoVista; conRecibos: boolean }) {
+  const d = t.descargarTodos;
+  const [preparando, setPreparando] = useState(false);
+  const [mensaje, setMensaje] = useState<{ texto: string; error: boolean } | null>(null);
+  const motivo = periodo.estado === "borrador" ? d.soloPublicado : !conRecibos ? d.sinRecibos : null;
+  const nombre = `${d.archivo.prefijoZip}-${String(periodo.mes).padStart(2, "0")}-${periodo.anio}.zip`;
+
+  async function descargar() {
+    setMensaje(null);
+    setPreparando(true);
+    try {
+      const respuesta = await fetch(`/recibos/descargar/${periodo.id}`, { cache: "no-store" });
+      if (!respuesta.ok) {
+        const cuerpo = (await respuesta.json().catch(() => null)) as { error?: unknown } | null;
+        setMensaje({ texto: typeof cuerpo?.error === "string" ? cuerpo.error : d.errors.fallo, error: true });
+        return;
+      }
+      const url = URL.createObjectURL(await respuesta.blob());
+      const enlace = document.createElement("a");
+      enlace.href = url;
+      enlace.download = nombre;
+      document.body.appendChild(enlace);
+      enlace.click();
+      enlace.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setMensaje({ texto: formatCopy(d.listo, { archivo: nombre }), error: false });
+    } catch {
+      setMensaje({ texto: d.errors.fallo, error: true });
+    } finally {
+      setPreparando(false);
+    }
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5 sm:ml-auto sm:items-end" data-testid="descargar-todos">
+      <Button
+        variant="secondary"
+        onClick={() => void descargar()}
+        disabled={preparando || motivo !== null}
+        aria-describedby={motivo ? "descargar-todos-motivo" : undefined}
+        aria-busy={preparando || undefined}
+        className="w-full sm:w-auto"
+      >
+        {preparando ? d.preparando : d.boton}
+      </Button>
+      {motivo ? (
+        <p id="descargar-todos-motivo" className="text-[12.5px] italic text-ink-soft" data-testid="descargar-todos-motivo">
+          {motivo}
+        </p>
+      ) : null}
+      {mensaje ? (
+        <p role={mensaje.error ? "alert" : "status"} className={mensaje.error ? "text-[12.5px] italic text-accent-deep" : "text-[12.5px] italic text-ink-soft"}>
+          {mensaje.texto}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

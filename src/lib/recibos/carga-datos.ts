@@ -2,8 +2,9 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { listarCuentas } from "@/lib/admin/cuentas";
 import { copyRecibos, type EstadoFilaRecibo } from "@/lib/copy/recibos";
-import { nombreCompleto, normalizarBusqueda } from "@/lib/cuentas/listado";
+import { nombreCompleto } from "@/lib/cuentas/listado";
 import type { Database } from "@/lib/supabase/database.types";
+import { ordenarPersonas } from "./personas";
 import { ordenTipo, tiposDisponibles, type TipoRecibo } from "./tipo-recibo";
 
 // Reads of the Carga de recibos screen (F2-04, RF-05, RF-06), with the
@@ -43,19 +44,8 @@ export async function listarPeriodos(client: Client): Promise<PeriodoVista[] | n
 
 type Persona = { id: string; nombres: string | null; apellido: string | null; email: string | null };
 
-// By surname, then first names, then the shown name (es-AR, accents ignored).
-export function ordenarPersonas<T extends Persona>(personas: readonly T[]): T[] {
-  const clave = (p: Persona) =>
-    [p.apellido, p.nombres, p.email].map((parte) => normalizarBusqueda(parte ?? "") || "￿");
-  return [...personas].sort((a, b) => {
-    const [ka, kb] = [clave(a), clave(b)];
-    for (let i = 0; i < ka.length; i++) {
-      const orden = ka[i].localeCompare(kb[i], "es-AR");
-      if (orden !== 0) return orden;
-    }
-    return 0;
-  });
-}
+// By surname, then first names, then the shown name (src/lib/recibos/personas.ts).
+export { ordenarPersonas };
 
 export function nombreVisible(p: Persona): string {
   return nombreCompleto(p.nombres, p.apellido) ?? (p.email?.trim() || copyRecibos.usuarioNoDisponible);

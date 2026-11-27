@@ -212,6 +212,25 @@ async function abrirEstado(page: Page, etiqueta: string, { detalle = false, vari
 }
 let estadoVisual = "";
 
+// CR-9: Estado de firmas of a draft period (no receipts): "Descargar todos"
+// disabled, with its reason.
+async function abrirEstadoBorrador(page: Page, etiqueta: string) {
+  const admin = await adminNuevo(`visual-${etiqueta}`, cuentas.add);
+  const service = localServiceClient();
+  let periodo: string | null = null;
+  for (let intento = 0; intento < 50 && !periodo; intento++) {
+    const { data } = await service
+      .from("recibo_periodos")
+      .insert({ anio: 2030 + Math.floor(Math.random() * 70), mes: mesAleatorio(), created_by: admin.id })
+      .select("id")
+      .single();
+    periodo = data?.id ?? null;
+  }
+  expect(periodo).not.toBeNull();
+  await loginAs(page, admin);
+  await page.goto(`/recibos/estado?periodo=${periodo}`);
+}
+
 const PANTALLAS: Pantalla[] = [
   {
     nombre: "login",
@@ -517,6 +536,22 @@ const PANTALLAS: Pantalla[] = [
       estadoVisual = await abrirEstado(page, "recibos-estado-tipos", { varios: true });
     },
     lista: (page) => page.getByTestId("conteo-estado-tipo").first(),
+  },
+  {
+    // CR-9: "Descargar todos" enabled, next to the period selector.
+    nombre: "recibos-zip",
+    abrir: async (page) => {
+      estadoVisual = await abrirEstado(page, "recibos-zip");
+    },
+    lista: (page) => page.getByTestId("descargar-todos").getByRole("button", { name: copyRecibos.descargarTodos.boton }),
+  },
+  {
+    // CR-9: "Descargar todos" disabled on a draft, with its reason.
+    nombre: "recibos-zip-borrador",
+    abrir: async (page) => {
+      await abrirEstadoBorrador(page, "recibos-zip-borrador");
+    },
+    lista: (page) => page.getByTestId("descargar-todos-motivo"),
   },
   {
     // CR-8: Mis Recibos with Sueldo, Vacaciones and Aguinaldo of one period.

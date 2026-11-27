@@ -65,6 +65,9 @@ export const ESTADO_PROHIBIDOS = ["Estado de firmas", "Verificación de DNI", "A
 // pdf.js's structure error.
 export const MARCAS_PDF = ["Input document to `PDFDocument.load` is encrypted", "Invalid PDF structure"];
 
+// CR-9: a string only the ZIP writer (src/lib/recibos/zip.ts) carries.
+export const MARCAS_ZIP = ["ZIP refused: "];
+
 const RUTA = "/(app)/mi-legajo/page";
 const CONTROL = "/(app)/legajos/[id]/page";
 const CONTROL_RECIBOS = "/(app)/recibos/page";
@@ -158,6 +161,10 @@ function main() {
   const pdfServidor = new Set(buscarProhibidos(archivosJs(path.join(nextDir, "server")), MARCAS_PDF).map((h) => h.texto)).size === MARCAS_PDF.length;
   for (const { chunk, texto } of pdfCliente) console.log(`  PDF library marker "${texto}" found in client chunk ${chunk}`);
   if (!pdfServidor) console.log("  control failed: the PDF library markers were not found in the server chunks.");
+  const zipCliente = buscarProhibidos(clientes, MARCAS_ZIP);
+  const zipServidor = new Set(buscarProhibidos(archivosJs(path.join(nextDir, "server")), MARCAS_ZIP).map((h) => h.texto)).size === MARCAS_ZIP.length;
+  for (const { chunk, texto } of zipCliente) console.log(`  ZIP writer marker "${texto}" found in client chunk ${chunk}`);
+  if (!zipServidor) console.log("  control failed: the ZIP writer marker was not found in the server chunks.");
 
   if (
     hallazgos.length > 0 ||
@@ -172,7 +179,9 @@ function main() {
     estadoProhibidos.length > 0 ||
     !estadoControlOk ||
     pdfCliente.length > 0 ||
-    !pdfServidor
+    !pdfServidor ||
+    zipCliente.length > 0 ||
+    !zipServidor
   ) {
     console.log("Bundle check failed.");
     process.exit(1);
@@ -183,6 +192,7 @@ function main() {
   console.log("Bundle check passed: no Carga de recibos texts in Mis Recibos' client chunks.");
   console.log("Bundle check passed: no Estado de firmas texts in Mi Legajo's or Mis Recibos' client chunks (control found them in /recibos/estado).");
   console.log("Bundle check passed: the PDF libraries are in no client chunk (control found them server side).");
+  console.log("Bundle check passed: the ZIP writer is in no client chunk (control found it server side).");
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

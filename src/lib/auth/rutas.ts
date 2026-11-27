@@ -37,6 +37,8 @@ export const RUTAS = [
   { patron: "/configuracion/historial", clase: "admin" },
   { patron: "/recibos", clase: "admin" },
   { patron: "/recibos/estado", clase: "admin" },
+  // CR-9: the period's ZIP (route handler, "Descargar todos").
+  { patron: "/recibos/descargar/[periodoId]", clase: "admin" },
 ] as const satisfies readonly EntradaRuta[];
 
 // Admin sections: anything below them is Admin only as well, even a path
