@@ -362,6 +362,15 @@ describe("Empleado and Admin receipt owners (CR-8, D4; filtered in the query)", 
     expect(resultado?.conteosTipos).toEqual([]);
   });
 
+  it("CR-10: an excluded account is not a row, not even through a receipt of its own", async () => {
+    mocks.createClient.mockResolvedValue(clienteEnMemoria({ ...tablas(), recibo_exclusiones: [{ cuenta_id: ADMIN }] }));
+    const resultado = await estado.cargarEstadoPeriodo(PERIODO);
+    expect(resultado?.filas.map((f) => f.empleadoId)).toEqual([A, C]);
+    expect(resultado?.conteos.pendiente).toBe(2);
+    mocks.createClient.mockResolvedValue(clienteEnMemoria({ ...tablas(), recibo_exclusiones: [{ cuenta_id: ADMIN }] }));
+    await expect(estado.contarEmpleadosConRecibosSinFirmar()).resolves.toBe(2);
+  });
+
   it("an Admin's pending receipt counts on the card too", async () => {
     mocks.createClient.mockResolvedValue(clienteEnMemoria(tablas()));
     await expect(estado.contarEmpleadosConRecibosSinFirmar()).resolves.toBe(3);

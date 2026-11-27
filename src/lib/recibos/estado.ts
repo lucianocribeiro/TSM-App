@@ -248,7 +248,8 @@ export async function cargarEstadoPeriodo(periodoId: string): Promise<EstadoPeri
   // it never counts as Sin recibo).
   const activos = (perfiles.data ?? []).map((perfil) => perfil.id).filter((id) => !excluidas.has(id));
   const activosSet = new Set(activos);
-  const filasRecibo = recibos.data ?? [];
+  // Nor are its receipts (none exist by rule; a stray one stays out too).
+  const filasRecibo = (recibos.data ?? []).filter((recibo) => !excluidas.has(recibo.empleado_id));
 
   // Accounts with a receipt here that are not active now (tagged).
   const otros = [...new Set(filasRecibo.map((r) => r.empleado_id).filter((id) => !activosSet.has(id)))];
