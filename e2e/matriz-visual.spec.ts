@@ -231,6 +231,25 @@ async function abrirEstadoBorrador(page: Page, etiqueta: string) {
   await page.goto(`/recibos/estado?periodo=${periodo}`);
 }
 
+// CR-10: Configuración → Recibos de sueldo, with an account that has a
+// receipt (switch on and disabled, with its message) and one without (its
+// switch opens the exclude confirmation). Returns the latter's name.
+async function abrirInclusion(page: Page, etiqueta: string): Promise<string> {
+  const sufijo = randomUUID().slice(0, 6);
+  const admin = await adminNuevo(`visual-${etiqueta}`, cuentas.add);
+  const conRecibo = await createE2EUser(`visual-${etiqueta}-con-recibo`);
+  cuentas.add(conRecibo.id);
+  await fillLegajo(conRecibo.id, { nombres: `Rita ${sufijo}`, apellido: "Visual Conrecibo", dni: "93456781" });
+  const libre = await createE2EUser(`visual-${etiqueta}-libre`);
+  cuentas.add(libre.id);
+  await fillLegajo(libre.id, { nombres: `Elsa ${sufijo}`, apellido: "Visual Libre", dni: "93456782" });
+  await reciboEnPeriodo(await periodoPublicado(admin.id), conRecibo.id, admin.id);
+  await loginAs(page, admin);
+  await page.goto("/configuracion/recibos");
+  return `Elsa ${sufijo} Visual Libre`;
+}
+let inclusionVisual = "";
+
 const PANTALLAS: Pantalla[] = [
   {
     nombre: "login",
@@ -444,6 +463,28 @@ const PANTALLAS: Pantalla[] = [
       await page.goto("/configuracion?lista=convenio");
     },
     lista: (page) => page.getByText(copy.configuracion.sistema, { exact: true }),
+  },
+  {
+    // CR-10: the list with a disabled row (an account with receipts).
+    nombre: "configuracion-recibos",
+    abrir: async (page) => {
+      inclusionVisual = await abrirInclusion(page, "configuracion-recibos");
+    },
+    lista: (page) => page.getByTestId("inclusion-motivo").first(),
+  },
+  {
+    // CR-10: the exclude confirmation.
+    nombre: "configuracion-recibos-excluir",
+    abrir: async (page) => {
+      inclusionVisual = await abrirInclusion(page, "configuracion-recibos-excluir");
+    },
+    trasCargar: async (page) => {
+      await page
+        .getByRole("listitem", { name: inclusionVisual, exact: true })
+        .getByRole("switch", { name: formatCopy(copyRecibos.inclusion.switchDe, { nombre: inclusionVisual }) })
+        .click();
+    },
+    lista: (page) => page.getByRole("dialog", { name: copyRecibos.inclusion.confirmarExcluir.title }).getByTestId("confirmar-excluir"),
   },
   {
     nombre: "recibos",

@@ -58,6 +58,7 @@ const configuracion = await import("@/app/(app)/configuracion/actions");
 const recibos = await import("@/app/(app)/recibos/actions");
 const estadoFirmas = await import("@/app/(app)/recibos/estado/actions");
 const misRecibos = await import("@/app/(app)/mis-recibos/actions");
+const inclusion = await import("@/app/(app)/configuracion/recibos/actions");
 const auth = await import("@/lib/auth/actions");
 // CR-9: the one Admin route handler with data (not a Server Action, so not
 // in the inventory; its boundary is checked below, apart from CASOS).
@@ -488,6 +489,22 @@ const CASOS: Record<string, Caso> = {
   // CR-8 (D2): Quitar. The victim's unsigned receipt in a published period
   // is a valid target, called only in the refused states; an Admin reaches
   // every receipt by design.
+  // Configuración → Recibos de sueldo (CR-10).
+  ["app/(app)/configuracion/recibos/actions.ts#cambiarInclusionRecibos"]: {
+    clase: "admin",
+    rechazo: noAutorizado,
+    llamar: (x) => inclusion.cambiarInclusionRecibos({ cuentaId: x.victima.id, incluir: false }),
+    invalido: {
+      llamar: (x) => inclusion.cambiarInclusionRecibos({ cuentaId: x.victima.id, incluir: "no" }),
+      esperado: fallo(copyRecibos.inclusion.errors.cambioFallo),
+    },
+    noAplica: { ajeno: GLOBAL },
+    despues: async (x) => {
+      const service = serviceClient();
+      expect((await service.from("recibo_exclusiones").select("cuenta_id").eq("cuenta_id", x.victima.id)).data).toEqual([]);
+      expect((await service.from("recibo_exclusiones_historial").select("id").eq("cuenta_id", x.victima.id)).data).toEqual([]);
+    },
+  },
   [`${R}quitarRecibo`]: {
     clase: "admin",
     rechazo: noAutorizado,
@@ -800,11 +817,11 @@ describe("action boundary matrix (GAP-04)", () => {
     return resultado;
   }
 
-  it("covers exactly the inventory's actions (56), each with every applicable column or a reason", () => {
+  it("covers exactly the inventory's actions (57), each with every applicable column or a reason", () => {
     const claves = inventarioAcciones()
       .map((accion) => accion.clave)
       .sort();
-    expect(claves).toHaveLength(56);
+    expect(claves).toHaveLength(57);
     expect(Object.keys(CASOS).sort()).toEqual(claves);
     for (const [clave, caso] of Object.entries(CASOS)) {
       if (caso.clase !== "empleado" && caso.clase !== "admin") continue;
@@ -877,7 +894,7 @@ describe("action boundary matrix (GAP-04)", () => {
   // CR-9: GET /recibos/descargar/[periodoId] ("Descargar todos"). Same
   // refused states as the Admin actions, answered as JSON with a status; a
   // refused call reads nothing and changes nothing. Not counted in the
-  // inventory (56): it is a route handler, not a Server Action.
+  // inventory (57): it is a route handler, not a Server Action.
   describe("route handlers (CR-9): GET /recibos/descargar/[periodoId]", () => {
     async function pedir(periodoId: string): Promise<{ status: number; tipo: string | null; cuerpo: unknown }> {
       const respuesta = await descargarZip.GET(new Request(`http://localhost/recibos/descargar/${periodoId}`), {

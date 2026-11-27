@@ -102,6 +102,20 @@ function quitadoPermanente(service: TypedClient, titular: string, periodo: strin
   return hecho;
 }
 
+// CR-10: one recibo_exclusiones_historial line per titular for the matrix
+// (append-only: kept), written with the service role.
+const historialInclusionMatriz = new Map<string, Promise<string>>();
+function historialInclusionPermanente(service: TypedClient, titular: string): Promise<string> {
+  let hecho = historialInclusionMatriz.get(titular);
+  if (!hecho) {
+    hecho = primera(
+      service.from("recibo_exclusiones_historial").insert({ cuenta_id: titular, accion: "excluir", cambiado_por: titular }).select("id"),
+    ).then((fila) => fila.id);
+    historialInclusionMatriz.set(titular, hecho);
+  }
+  return hecho;
+}
+
 const P = "permitido";
 const V = "sin-filas";
 const N = "denegado";
@@ -782,6 +796,60 @@ export const TABLAS: Record<
       admin: e(N, N, N, N),
       ...inactivo(e(N, N, N, N)),
       "cambio-forzado-propio": e(N, N, N, N),
+    },
+  },
+
+  // CR-10: who is excluded from payslips. Read only: every row for an
+  // active Admin, the account's own row for an active account; no write
+  // grant for any API role (recibo_inclusion_cambiar writes it). The row is
+  // written for the cell with the service role and removed afterwards.
+  recibo_exclusiones: {
+    preparar: async (service, titular) => {
+      const { error } = await service.from("recibo_exclusiones").upsert({ cuenta_id: titular.id, excluida_por: titular.id });
+      if (error) throw new Error(`exclusion setup failed: ${error.message}`);
+      return { id: titular.id };
+    },
+    estado: (service, titular) => filas(service.from("recibo_exclusiones").select("*").eq("cuenta_id", titular.id)),
+    ops: {
+      select: (c, _l, _t, o) => r(c.from("recibo_exclusiones").select("cuenta_id").eq("cuenta_id", o.id)),
+      insert: (c, l, t) => r(c.from("recibo_exclusiones").insert({ cuenta_id: t.id, excluida_por: l.id ?? t.id }).select("cuenta_id")),
+      update: (c, _l, _t, o) =>
+        r(c.from("recibo_exclusiones").update({ excluida_en: new Date().toISOString() }).eq("cuenta_id", o.id).select("cuenta_id")),
+      delete: (c, _l, _t, o) => r(c.from("recibo_exclusiones").delete().eq("cuenta_id", o.id).select("cuenta_id")),
+    },
+    limpiar: async (service, titular) => {
+      await service.from("recibo_exclusiones").delete().eq("cuenta_id", titular.id);
+    },
+    esperado: {
+      anon: e(N, N, N, N),
+      "empleado-propio": e(P, N, N, N),
+      "empleado-ajeno": e(V, N, N, N),
+      admin: e(P, N, N, N),
+      ...inactivo(e(V, N, N, N)),
+      "cambio-forzado-propio": e(P, N, N, N),
+    },
+  },
+
+  // CR-10: the include/exclude log. Admin read only; append-only for every
+  // role (recibo_inclusion_cambiar writes it).
+  recibo_exclusiones_historial: {
+    preparar: async (service, titular) => ({ id: await historialInclusionPermanente(service, titular.id) }),
+    estado: (service, titular) => filas(service.from("recibo_exclusiones_historial").select("*").eq("cuenta_id", titular.id).order("id")),
+    ops: {
+      select: (c, _l, _t, o) => r(c.from("recibo_exclusiones_historial").select("id").eq("id", o.id)),
+      insert: (c, l, t) =>
+        r(c.from("recibo_exclusiones_historial").insert({ cuenta_id: t.id, accion: "incluir", cambiado_por: l.id ?? t.id }).select("id")),
+      update: (c, _l, _t, o) => r(c.from("recibo_exclusiones_historial").update({ accion: "incluir" }).eq("id", o.id).select("id")),
+      delete: (c, _l, _t, o) => r(c.from("recibo_exclusiones_historial").delete().eq("id", o.id).select("id")),
+    },
+    limpiar: async () => undefined,
+    esperado: {
+      anon: e(N, N, N, N),
+      "empleado-propio": e(V, N, N, N),
+      "empleado-ajeno": e(V, N, N, N),
+      admin: e(P, N, N, N),
+      ...inactivo(e(V, N, N, N)),
+      "cambio-forzado-propio": e(V, N, N, N),
     },
   },
 
