@@ -89,7 +89,7 @@ test.describe("session and menu", () => {
     await page.screenshot({ path: `${SCREENSHOT_DIR}/shell-empleado-dark.png`, fullPage: true });
   });
 
-  test("admin sees Mi Legajo, Legajos, Aprobaciones, Usuarios and Configuración", async ({ page }) => {
+  test("admin sees Mi Legajo, Mis Recibos, Legajos, Aprobaciones, Recibos, Usuarios and Configuración", async ({ page }) => {
     await loginAs(page, ADMIN);
 
     await expectNavLinks(page, [copy.nav.miLegajo, copy.nav.misRecibos, copy.nav.legajos, copy.nav.aprobaciones, copy.nav.recibos, copy.nav.usuarios, copy.nav.configuracion]);
@@ -97,10 +97,11 @@ test.describe("session and menu", () => {
     await expect(page.getByText(copy.auth.roles.admin, { exact: true })).toBeVisible();
     await page.screenshot({ path: `${SCREENSHOT_DIR}/shell-admin-light.png`, fullPage: true });
 
-    await links.nth(1).click();
+    // CR-8: Mis Recibos is the second item for an Admin too; Legajos the third.
+    await links.nth(2).click();
     await expect(page).toHaveURL(/\/legajos$/);
     await expect(page.getByRole("heading", { level: 1, name: copy.legajos.title })).toBeVisible();
-    await expect(links.nth(1)).toHaveAttribute("aria-current", "page");
+    await expect(links.nth(2)).toHaveAttribute("aria-current", "page");
 
     await setThemeCookie(page, "dark");
     await page.reload();

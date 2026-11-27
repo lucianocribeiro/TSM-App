@@ -51,6 +51,8 @@ const lineaSueldo = (page: Page, nombre: string) => fila(page, nombre).locator('
 // CR-8: a new receipt goes through "Agregar recibo" (Sueldo preselected); a
 // second file of the same type through the line's Reemplazar.
 async function subirEn(page: Page, nombre: string, dni: string, conLugar = true) {
+  // Rendered first, so a missing line really means "no Sueldo yet".
+  await expect(fila(page, nombre)).toBeVisible();
   const linea = lineaSueldo(page, nombre);
   const destino = (await linea.count()) > 0 ? linea : fila(page, nombre).getByTestId("agregar-recibo");
   await destino.locator('input[type="file"]').setInputFiles(recibo(dni, conLugar));
@@ -85,7 +87,7 @@ test("Admin: create a period, upload, accept a DNI mismatch, replace, reject, pu
   const ana = await empleadoConDni("ana");
   const beto = await empleadoConDni("beto");
   await loginAs(page, await adminNuevo("recibos-admin", cuentas.add));
-  await mainNav(page).getByRole("link", { name: copy.nav.recibos }).click();
+  await mainNav(page).getByRole("link", { name: copy.nav.recibos, exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: t.title })).toBeVisible();
 
   const { periodoId, etiqueta } = await crearPeriodo(page);

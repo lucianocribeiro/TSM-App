@@ -78,6 +78,9 @@ const LINEA_PUNTEADA_Y = 726;
 const filaCarga = (page: Page, nombre: string) => page.getByRole("list", { name: tc.tabla.label }).getByRole("listitem", { name: nombre });
 // CR-8: the first Sueldo through "Agregar recibo", later ones through the line's Reemplazar.
 async function subir(page: Page, nombre: string, dni: string, linea: string) {
+  // The row must be rendered before counting its lines: otherwise a missing
+  // line reads as "no Sueldo yet" and the file goes through Agregar.
+  await expect(filaCarga(page, nombre)).toBeVisible();
   const existente = filaCarga(page, nombre).locator('[data-testid="linea-recibo"][data-tipo="sueldo"]');
   const destino = (await existente.count()) > 0 ? existente : filaCarga(page, nombre).getByTestId("agregar-recibo");
   await destino.locator('input[type="file"]').setInputFiles(archivo(dni, linea));

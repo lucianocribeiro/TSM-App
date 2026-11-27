@@ -145,6 +145,8 @@ let filaVisual = "";
 // CR-8: the first Sueldo through "Agregar recibo", later ones through the line's Reemplazar.
 async function subirVisual(page: Page, nombre: string, lineas: string[]) {
   const fila = page.getByRole("listitem", { name: nombre });
+  // Rendered first, so a missing line really means "no Sueldo yet".
+  await expect(fila).toBeVisible();
   const existente = fila.locator('[data-testid="linea-recibo"][data-tipo="sueldo"]');
   const destino = (await existente.count()) > 0 ? existente : fila.getByTestId("agregar-recibo");
   await destino.locator('input[type="file"]').setInputFiles({ name: "recibo.pdf", mimeType: "application/pdf", buffer: pdfConTexto(lineas) });
