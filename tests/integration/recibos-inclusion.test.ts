@@ -291,7 +291,11 @@ describe("an excluded account is left out of every receipt list", () => {
       const sinFiltro = await estado.contarEmpleadosConRecibosSinFirmar();
       // Included again, her pending receipt counts: one more account.
       expect(sinFiltro).toBe((conCarla ?? 0) + 1);
-      expect((await cambiar(admin.client, carla.id, false)).data).toBe(true);
+      // With a receipt she cannot be excluded again through the function (the
+      // rule); the row is restored with the service role, as the fixture did.
+      expect((await cambiar(admin.client, carla.id, false)).error).toMatchObject({ code: "55000", hint: "cuenta_con_recibos" });
+      const restaurada = await service.from("recibo_exclusiones").insert({ cuenta_id: carla.id, excluida_por: admin.id });
+      expect(restaurada.error).toBeNull();
 
       const zip = await zipDelPeriodo(admin.client, periodo.id);
       expect(zip.ok).toBe(true);
