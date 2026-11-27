@@ -4,12 +4,13 @@ import { listarCuentas } from "@/lib/admin/cuentas";
 import { copyRecibos, type EstadoFilaRecibo } from "@/lib/copy/recibos";
 import { nombreCompleto } from "@/lib/cuentas/listado";
 import type { Database } from "@/lib/supabase/database.types";
+import { cuentasExcluidas } from "./exclusiones";
 import { ordenarPersonas } from "./personas";
 import { ordenTipo, tiposDisponibles, type TipoRecibo } from "./tipo-recibo";
 
 // Reads of the Carga de recibos screen (F2-04, RF-05, RF-06), with the
 // Admin's session (RLS). Rows: every active account, Empleado or Admin
-// (CR-8, D4), by surname, each with its receipts of the period (one line per
+// (CR-8, D4), not excluded from payslips (CR-10), by surname, each with its receipts of the period (one line per
 // existing receipt, in type order) and the types still free for "Agregar
 // recibo". An account without a DNI in its legajo gets no upload (D4). Never
 // a raw id on screen: the name, else the email, else the fallback copy
@@ -84,12 +85,14 @@ export function armarFilasCarga(
 }
 
 export async function filasDelPeriodo(client: Client, periodo: { id: string }): Promise<FilaCarga[] | null> {
-  const [perfiles, recibos] = await Promise.all([
+  const [perfiles, recibos, excluidas] = await Promise.all([
     client.from("profiles").select("id").in("role", ["empleado", "admin"]).eq("estado_cuenta", "activa"),
     client.from("recibos").select("id, empleado_id, estado, tipo").eq("periodo_id", periodo.id),
+    cuentasExcluidas(client),
   ]);
-  if (perfiles.error || recibos.error) return null;
-  const ids = (perfiles.data ?? []).map((perfil) => perfil.id);
+  if (perfiles.error || recibos.error || !excluidas) return null;
+  // CR-10: an account excluded from payslips has no row.
+  const ids = (perfiles.data ?? []).map((perfil) => perfil.id).filter((id) => !excluidas.has(id));
   if (ids.length === 0) return [];
 
   // The period's signature evidence, filtered by period in the query itself.

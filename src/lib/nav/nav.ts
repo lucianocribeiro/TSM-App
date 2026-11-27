@@ -13,8 +13,10 @@ export type NavItem = {
   ariaLabel?: string;
 };
 
-// What the menu shows beside items (F2-05: the caller's own unsigned receipts).
-export type NavContadores = { misRecibosPendientes?: number };
+// What the menu shows beside items (F2-05: the caller's own unsigned
+// receipts). CR-10: misRecibos false hides Mis Recibos (an account excluded
+// from payslips).
+export type NavContadores = { misRecibosPendientes?: number; misRecibos?: boolean };
 
 const entries: Array<{ href: string; label: string; roles: AppRole[] }> = [
   { href: "/mi-legajo", label: copy.nav.miLegajo, roles: ["empleado", "admin"] },
@@ -32,6 +34,7 @@ const entries: Array<{ href: string; label: string; roles: AppRole[] }> = [
 export function getNavItems(role: AppRole, contadores: NavContadores = {}): NavItem[] {
   return entries
     .filter((entry) => entry.roles.includes(role))
+    .filter((entry) => entry.href !== "/mis-recibos" || contadores.misRecibos !== false)
     .map((entry, index) => {
       const item: NavItem = { href: entry.href, label: entry.label, number: String(index + 1).padStart(2, "0") };
       const pendientes = entry.href === "/mis-recibos" ? (contadores.misRecibosPendientes ?? 0) : 0;

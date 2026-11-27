@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { copyRecibos } from "@/lib/copy/recibos";
 import { copyTiposRecibo } from "@/lib/copy/tipos-recibo";
 import type { Database } from "@/lib/supabase/database.types";
+import { cuentasExcluidas } from "./exclusiones";
 import { parseReciboPath } from "./paths";
 import { ordenarPersonas, parteAscii } from "./personas";
 import { ordenTipo, type TipoRecibo } from "./tipo-recibo";
@@ -141,7 +142,10 @@ export async function zipDelPeriodo(client: Client, periodoId: string, ahora: Da
     .eq("periodo_id", periodoId)
     .in("profiles.role", [...ROLES_CON_RECIBOS]);
   if (recibos.error) return fallo(500, e.fallo);
-  const filas: ReciboActual[] = (recibos.data ?? []).map(({ id, empleado_id, tipo, estado: estadoRecibo, archivo_path }) => ({
+  // CR-10: excluded accounts are left out (they have no receipts by rule).
+  const excluidas = await cuentasExcluidas(client);
+  if (!excluidas) return fallo(500, e.fallo);
+  const filas: ReciboActual[] = (recibos.data ?? []).filter((fila) => !excluidas.has(fila.empleado_id)).map(({ id, empleado_id, tipo, estado: estadoRecibo, archivo_path }) => ({
     id,
     empleado_id,
     tipo,

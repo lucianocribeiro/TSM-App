@@ -35,6 +35,8 @@ export const RUTAS = [
   { patron: "/aprobaciones/documentos/[id]", clase: "admin" },
   { patron: "/configuracion", clase: "admin" },
   { patron: "/configuracion/historial", clase: "admin" },
+  // CR-10: who receives payslips.
+  { patron: "/configuracion/recibos", clase: "admin" },
   { patron: "/recibos", clase: "admin" },
   { patron: "/recibos/estado", clase: "admin" },
   // CR-9: the period's ZIP (route handler, "Descargar todos").
