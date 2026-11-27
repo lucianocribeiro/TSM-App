@@ -13,12 +13,13 @@ export type NavItem = {
   ariaLabel?: string;
 };
 
-// What the menu shows beside items (F2-05: the employee's unsigned receipts).
+// What the menu shows beside items (F2-05: the caller's own unsigned receipts).
 export type NavContadores = { misRecibosPendientes?: number };
 
 const entries: Array<{ href: string; label: string; roles: AppRole[] }> = [
   { href: "/mi-legajo", label: copy.nav.miLegajo, roles: ["empleado", "admin"] },
-  { href: "/mis-recibos", label: copy.nav.misRecibos, roles: ["empleado"] },
+  // CR-8: Admins have their own receipts too.
+  { href: "/mis-recibos", label: copy.nav.misRecibos, roles: ["empleado", "admin"] },
   { href: "/legajos", label: copy.nav.legajos, roles: ["admin"] },
   { href: "/aprobaciones", label: copy.nav.aprobaciones, roles: ["admin"] },
   { href: "/recibos", label: copy.nav.recibos, roles: ["admin"] },
