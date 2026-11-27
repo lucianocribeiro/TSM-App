@@ -897,8 +897,10 @@ describe("action boundary matrix (GAP-04)", () => {
       expect(await sinCambios(empleado.client, () => pedir(reciboVictima.periodoId))).toEqual(negado(403));
     });
 
-    it("a deactivated Admin (session captured before): 403, nothing read or changed", async () => {
-      expect(await sinCambios(adminDesactivado.client, () => pedir(reciboVictima.periodoId))).toEqual(negado(403));
+    // Deactivation closes the account's sessions: the captured session is
+    // no longer valid, so the guard answers as for no session (401).
+    it("a deactivated Admin (session captured before): 401, nothing read or changed", async () => {
+      expect(await sinCambios(adminDesactivado.client, () => pedir(reciboVictima.periodoId))).toEqual(negado(401));
     });
 
     it("an Admin with a pending forced password change: 403, nothing read or changed", async () => {

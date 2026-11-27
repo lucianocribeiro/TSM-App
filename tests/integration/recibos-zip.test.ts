@@ -232,7 +232,8 @@ describe("GET /recibos/descargar/[periodoId] refused before any read", () => {
   it.each([
     ["no session", 401, () => anonClient()],
     ["an Empleado", 403, () => ana.client],
-    ["a deactivated Admin (session captured before)", 403, () => adminInactivo.client],
+    // Deactivation closes the account's sessions: no valid session, 401.
+    ["a deactivated Admin (session captured before)", 401, () => adminInactivo.client],
   ] as const)("%s: %i, no file read, only the caller's own profile", async (_quien, status, cliente) => {
     const espia = espiado(cliente());
     try {
