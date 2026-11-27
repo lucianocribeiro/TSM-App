@@ -102,6 +102,7 @@ const usuarios = await import("@/app/(app)/usuarios/actions");
 const recibos = await import("@/app/(app)/recibos/actions");
 const estadoFirmas = await import("@/app/(app)/recibos/estado/actions");
 const misRecibos = await import("@/app/(app)/mis-recibos/actions");
+const inclusion = await import("@/app/(app)/configuracion/recibos/actions");
 const auth = await import("./actions");
 
 let errorLog: ReturnType<typeof vi.spyOn>;
@@ -207,6 +208,7 @@ const e = {
   recibosRegistro: copyRecibos.errors.registroFallo,
   recibosVer: copyRecibos.errors.verFallo,
   recibosQuitar: copyRecibos.errors.quitarFallo,
+  recibosInclusion: copyRecibos.inclusion.errors.cambioFallo,
   estadoVer: copyRecibos.estado.errors.verFallo,
   estadoFirma: copyRecibos.estado.errors.firmaFallo,
   misFirma: copyMisRecibos.errors.firmaFallo,
@@ -388,6 +390,15 @@ const CASOS: Caso[] = [
   caso("app/(app)/recibos/actions.ts#obtenerUrlReciboAdmin", "admin", recibos.obtenerUrlReciboAdmin, { reciboId: ID }, raiz({ reciboId: ID }), e.recibosVer),
   // CR-8 (D2).
   caso("app/(app)/recibos/actions.ts#quitarRecibo", "admin", recibos.quitarRecibo, { reciboId: ID }, raiz({ reciboId: ID }), e.recibosQuitar),
+  // CR-10: who receives payslips.
+  caso(
+    "app/(app)/configuracion/recibos/actions.ts#cambiarInclusionRecibos",
+    "admin",
+    inclusion.cambiarInclusionRecibos,
+    { cuentaId: ID, incluir: false },
+    [...raiz({ cuentaId: ID, incluir: false }), { cuentaId: ID, incluir: "no" }, { cuentaId: "x", incluir: true }],
+    e.recibosInclusion,
+  ),
 
   // Estado de firmas (F2-06)
   caso(
@@ -476,7 +487,7 @@ describe("strict inputs", () => {
     const claves = [...CASOS.map((c) => c.clave), ...EXENTAS].sort();
     expect(new Set(claves).size).toBe(claves.length);
     expect(claves).toEqual(inventario);
-    expect(inventario).toHaveLength(56);
+    expect(inventario).toHaveLength(57);
   });
 
   describe.each(CASOS.map((c) => [c.clave, c] as const))("%s", (_clave, c) => {
