@@ -59,6 +59,9 @@ const recibos = await import("@/app/(app)/recibos/actions");
 const estadoFirmas = await import("@/app/(app)/recibos/estado/actions");
 const misRecibos = await import("@/app/(app)/mis-recibos/actions");
 const auth = await import("@/lib/auth/actions");
+// CR-9: the one Admin route handler with data (not a Server Action, so not
+// in the inventory; its boundary is checked below, apart from CASOS).
+const descargarZip = await import("@/app/(app)/recibos/descargar/[periodoId]/route");
 
 const noAutorizado = { ok: false, error: copy.cuentas.errors.noAutorizado };
 const soloAdmin = { ok: false, error: copy.miLegajo.errors.soloAdmin };
@@ -870,6 +873,49 @@ describe("action boundary matrix (GAP-04)", () => {
       }
     });
   }
+
+  // CR-9: GET /recibos/descargar/[periodoId] ("Descargar todos"). Same
+  // refused states as the Admin actions, answered as JSON with a status; a
+  // refused call reads nothing and changes nothing. Not counted in the
+  // inventory (56): it is a route handler, not a Server Action.
+  describe("route handlers (CR-9): GET /recibos/descargar/[periodoId]", () => {
+    async function pedir(periodoId: string): Promise<{ status: number; tipo: string | null; cuerpo: unknown }> {
+      const respuesta = await descargarZip.GET(new Request(`http://localhost/recibos/descargar/${periodoId}`), {
+        params: Promise.resolve({ periodoId }),
+      });
+      const tipo = respuesta.headers.get("content-type");
+      return { status: respuesta.status, tipo, cuerpo: tipo?.includes("json") ? await respuesta.json() : null };
+    }
+    const negado = (status: number) => ({ status, tipo: expect.stringContaining("application/json"), cuerpo: { error: copy.cuentas.errors.noAutorizado } });
+    const zipErrors = copyRecibos.descargarTodos.errors;
+
+    it("no session: 401, nothing read or changed", async () => {
+      expect(await sinCambios(anonClient(), () => pedir(reciboVictima.periodoId))).toEqual(negado(401));
+    });
+
+    it("an Empleado: 403, nothing read or changed", async () => {
+      expect(await sinCambios(empleado.client, () => pedir(reciboVictima.periodoId))).toEqual(negado(403));
+    });
+
+    it("a deactivated Admin (session captured before): 403, nothing read or changed", async () => {
+      expect(await sinCambios(adminDesactivado.client, () => pedir(reciboVictima.periodoId))).toEqual(negado(403));
+    });
+
+    it("an Admin with a pending forced password change: 403, nothing read or changed", async () => {
+      expect(await sinCambios(adminForzado.client, () => pedir(reciboVictima.periodoId))).toEqual(negado(403));
+    });
+
+    it("an unknown period id: 404; a draft period: 409; nothing changes", async () => {
+      expect(await sinCambios(admin.client, () => pedir(randomUUID()))).toMatchObject({ status: 404, cuerpo: { error: zipErrors.inexistente } });
+      expect(await sinCambios(admin.client, () => pedir(periodoFrontera))).toMatchObject({ status: 409, cuerpo: { error: zipErrors.borrador } });
+    });
+
+    it("invalid input: 400 with a controlled error, nothing changes", async () => {
+      for (const id of ["x", "", "../estado", `${randomUUID()}x`]) {
+        expect(await sinCambios(admin.client, () => pedir(id)), id).toMatchObject({ status: 400, cuerpo: { error: zipErrors.invalido } });
+      }
+    });
+  });
 
   describe(`${S}mantenerSesion`, () => {
     const terminada = (sesionTerminada: boolean) => ({ ok: false, error: copy.auth.errors.sesionInactividad, sesionTerminada });
