@@ -104,6 +104,26 @@ export type CopyRecibos = {
   };
   // The two views of /recibos (F2-06, decision 5).
   vistas: { label: string; carga: string; estado: string };
+  // CR-9: "Descargar todos" in Estado de firmas (the period's ZIP).
+  descargarTodos: {
+    boton: string;
+    preparando: string;
+    // Why the button is disabled.
+    soloPublicado: string;
+    sinRecibos: string;
+    listo: string;
+    // ASCII parts of the file names (Recibos-MM-AAAA.zip, …-sin-firmar.pdf).
+    archivo: { prefijoZip: string; sinFirmar: string };
+    errors: {
+      borrador: string;
+      sinRecibos: string;
+      inexistente: string;
+      invalido: string;
+      lectura: string;
+      demasiadoGrande: string;
+      fallo: string;
+    };
+  };
   estado: EstadoFirmasCopy;
   common: { cancelar: string };
   usuarioNoDisponible: string;
@@ -356,6 +376,23 @@ export const copyRecibos: CopyRecibos = {
     tipoRecibo: "Tipo de recibo: {tipo}.",
   },
   vistas: { label: "Vistas de recibos", carga: "Carga", estado: "Estado de firmas" },
+  descargarTodos: {
+    boton: "Descargar todos",
+    preparando: "Preparando el ZIP…",
+    soloPublicado: "Disponible cuando el período esté publicado",
+    sinRecibos: "No hay recibos en este período",
+    listo: "Descargaste {archivo}.",
+    archivo: { prefijoZip: "Recibos", sinFirmar: "sin-firmar" },
+    errors: {
+      borrador: "El período es un borrador: publicalo para descargar sus recibos.",
+      sinRecibos: "No hay recibos en este período.",
+      inexistente: "No encontramos el período. Actualizá la página.",
+      invalido: "El período no es válido. Actualizá la página.",
+      lectura: "No pudimos leer todos los archivos del período, así que no se descargó nada. Probá de nuevo.",
+      demasiadoGrande: "El período tiene demasiados archivos para un solo ZIP.",
+      fallo: "No pudimos preparar el ZIP. Probá de nuevo.",
+    },
+  },
   estado: {
     title: "Estado de firmas",
     intro: "Elegí un período para ver quién firmó sus recibos, quién los tiene pendientes y a quién le falta el recibo de sueldo.",

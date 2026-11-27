@@ -9,7 +9,8 @@ import { copyTiposRecibo } from "@/lib/copy/tipos-recibo";
 import { fechaYHora } from "@/lib/format/fecha";
 import type { Database } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
-import { nombreVisible, ordenarPersonas } from "./carga-datos";
+import { nombreVisible } from "./carga-datos";
+import { ordenarPersonas, parteAscii } from "./personas";
 import { crearUrlFirmadaFirma, crearUrlFirmadaRecibo } from "./signed-url";
 import { ordenTipo, TIPOS_RECIBO, type TipoRecibo } from "./tipo-recibo";
 
@@ -64,15 +65,8 @@ export function contarEstados(filas: readonly { estado: EstadoFirmaFila }[]): Co
   return conteos;
 }
 
-// Letters and digits only (accents dropped, anything else a single "-"), so
-// the name is safe in a Content-Disposition header on every system.
-export function parteAscii(texto: string | null | undefined): string {
-  return (texto ?? "")
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/[^A-Za-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
+// ASCII-safe name parts (src/lib/recibos/personas.ts).
+export { parteAscii };
 
 // Recibo-{Apellido}-{MM}-{AAAA}.pdf for Sueldo, and
 // Recibo-{Apellido}-{Vacaciones|Aguinaldo|Otro}-{MM}-{AAAA}.pdf for the other

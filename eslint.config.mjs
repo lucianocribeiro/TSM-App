@@ -50,6 +50,11 @@ const recibosAdmin = [
       // F2-06: Estado de firmas (status, history, overrides, signatures).
       "@/lib/recibos/estado",
       "**/recibos/estado",
+      // CR-9: "Descargar todos" (the period's ZIP and its writer).
+      "@/lib/recibos/descarga-zip",
+      "**/recibos/descarga-zip",
+      "@/lib/recibos/zip",
+      "**/recibos/zip",
     ],
     message: recibosAdminMessage,
   },
