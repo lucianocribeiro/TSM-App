@@ -37,6 +37,7 @@ import {
   reactivarItem,
   renombrarItem,
 } from "./actions";
+import { VistasConfiguracion } from "./VistasConfiguracion";
 
 const t = copy.configuracion;
 
@@ -103,6 +104,8 @@ export function ConfiguracionScreen({ items, enUsoIds, listaFallo, listaInicial 
         }
       />
       <div className="flex flex-col gap-4 px-[34px] pb-10 pt-[26px]">
+        {/* CR-10: the lists and who receives payslips. */}
+        <VistasConfiguracion actual="listas" />
         <p className="text-ink-soft">{t.intro}</p>
 
         {listaFallo ? (

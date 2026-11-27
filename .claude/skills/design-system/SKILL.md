@@ -98,6 +98,7 @@ Tailwind v4 `@theme inline` maps them to utilities: colors `bg`, `surface`, `ink
 | `LabelValueGrid` | Label/value grid (auto-fit, min 150px), with an optional note line per item | `items: { key, label, value, note? }[]` |
 | `Banner` | Page-level notice (role=status); `attention` uses accent border and tint | `tone?: "info" \| "attention"`, `actions?` |
 | `Checkbox` | Native checkbox with its label; checked color from `--accent` | `label`, native input props |
+| `Switch` | On/off switch (`role="switch"`, `aria-checked`); track in `--accent` when on, `--line` when off; dimmed when disabled (CR-10) | `checked`, `label` (accessible name), `onChange`, native button props |
 | `KpiStrip` | KPI cards (label + number) in one bordered strip, cells separated by `--line-soft`; a cell may end with a link line under the value | `label` (accessible name), `items: { key, label, value, link?: { href, label } }[]` |
 | `SegmentedNav` | Links between the views of one section, with the segmented filter look; the current one `--accent-deep` with `aria-current="page"` | `label` (accessible name), `items: { key, href, label }[]`, `actual` |
 | `TextArea` | Label + multi-line input, styled like `Field`, with optional hint and error | `label`, `hint?`, `error?`, textarea props |
