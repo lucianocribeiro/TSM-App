@@ -49,9 +49,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   // pendientes_admin() refuses anyone else, so the count never reaches them.
   const conBell = user.role === "admin" && cuenta.estadoCuenta === "activa" && !cuenta.debeCambiarPassword;
   const pendientes = conBell ? ((await contarPendientes()) ?? 0) : null;
-  // The Mis Recibos counter (RF-23): an active Empleado past the forced
-  // password change; the count is the caller's own, under RLS.
-  const conRecibos = user.role === "empleado" && cuenta.estadoCuenta === "activa" && !cuenta.debeCambiarPassword;
+  // The Mis Recibos counter (RF-23): any active account past the forced
+  // password change (CR-8: Admins have receipts too); the count is the
+  // caller's own (the function filters by auth.uid()).
+  const conRecibos = cuenta.estadoCuenta === "activa" && !cuenta.debeCambiarPassword;
   const misRecibosPendientes = conRecibos ? await contarMisPendientes(await createClient()) : 0;
 
   return (

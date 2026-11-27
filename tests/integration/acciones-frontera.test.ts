@@ -191,6 +191,7 @@ async function misRecibosSinCambios() {
   expect((await service.from("recibo_firmas").select("id").eq("recibo_id", reciboVictima.id)).data).toEqual([]);
   expect((await service.from("firmas_empleado").select("id").in("empleado_id", creadoresFrontera)).data).toEqual([]);
 }
+const OWNER = "any active role (CR-8: Admins have receipts too) acts here only on their own receipts and signature";
 const firmaFrontera = (empleadoId: string) => `${empleadoId}/1-${randomUUID()}.png`;
 const S = "lib/auth/actions.ts#";
 
@@ -406,7 +407,8 @@ const CASOS: Record<string, Caso> = {
   [`${R}crearPeriodoRecibos`]: {
     clase: "admin",
     rechazo: noAutorizado,
-    llamar: () => recibos.crearPeriodoRecibos({ anio: 2100, mes: 12 }),
+    // CR-8: a past month (a future one is refused before the database).
+    llamar: () => recibos.crearPeriodoRecibos({ anio: 2000, mes: 1 }),
     invalido: { llamar: () => recibos.crearPeriodoRecibos({ anio: 1999, mes: 13 }), esperado: fallo(recErrors.accionFallo) },
     noAplica: { ajeno: PERIODOS },
     despues: recibosSinCambios,
@@ -439,9 +441,9 @@ const CASOS: Record<string, Caso> = {
     clase: "admin",
     rechazo: noAutorizado,
     llamar: (x) => recibos.prepararSubidaRecibo({ periodoId: periodoFrontera, empleadoId: x.victima.id, tipo: "sueldo", tamano: 1024, tipoArchivo: "application/pdf" }),
-    // The Admin's own account gets no receipt (decision 1).
+    // CR-8: an active Admin receives receipts too; a deactivated account does not.
     ajeno: {
-      llamar: (x) => recibos.prepararSubidaRecibo({ periodoId: periodoFrontera, empleadoId: x.propio.id, tipo: "sueldo", tamano: 1024, tipoArchivo: "application/pdf" }),
+      llamar: (x) => recibos.prepararSubidaRecibo({ periodoId: periodoFrontera, empleadoId: x.desactivado, tipo: "sueldo", tamano: 1024, tipoArchivo: "application/pdf" }),
       esperado: fallo(recErrors.empleadoNoElegible),
     },
     invalido: {
@@ -480,6 +482,23 @@ const CASOS: Record<string, Caso> = {
     },
     despues: recibosSinCambios,
   },
+  // CR-8 (D2): Quitar. The victim's unsigned receipt in a published period
+  // is a valid target, called only in the refused states; an Admin reaches
+  // every receipt by design.
+  [`${R}quitarRecibo`]: {
+    clase: "admin",
+    rechazo: noAutorizado,
+    llamar: () => recibos.quitarRecibo({ reciboId: reciboVictima.id }),
+    invalido: { llamar: () => recibos.quitarRecibo({ reciboId: "x" }), esperado: fallo(recErrors.quitarFallo) },
+    noAplica: { ajeno: GLOBAL },
+    despues: async () => {
+      await recibosSinCambios();
+      await misRecibosSinCambios();
+      const service = serviceClient();
+      expect((await service.from("recibo_quitados").select("id").eq("periodo_id", reciboVictima.periodoId)).data).toEqual([]);
+      expect((await service.from("recibos").select("id").eq("id", reciboVictima.id)).data).toEqual([{ id: reciboVictima.id }]);
+    },
+  },
   [`${R}obtenerUrlReciboAdmin`]: {
     clase: "admin",
     rechazo: noAutorizado,
@@ -511,21 +530,22 @@ const CASOS: Record<string, Caso> = {
     noAplica: { ajeno: "an Admin sees every employee's registered signatures by design (PRD Fase 2 §2)" },
   },
 
-  // /mis-recibos (F2-05)
+  // /mis-recibos (F2-05). CR-8 (D4): any active account, Empleado or Admin,
+  // acting only as the owner (an Admin on another account's data:
+  // recibos-aislamiento.test.ts and recibos-cr8.test.ts).
   [`${M2}prepararSubidaFirma`]: {
     clase: "empleado",
     rechazo: noAutorizado,
     llamar: () => misRecibos.prepararSubidaFirma({ tamano: 2048, tipo: "image/png" }),
-    rol: { quien: "admin", esperado: noAutorizado },
     invalido: { llamar: () => misRecibos.prepararSubidaFirma({ tamano: 2048, tipo: "image/png", empleadoId: randomUUID() }), esperado: fallo(misErrors.firmaFallo) },
-    noAplica: { ajeno: SIN_ID },
+    noAplica: { ajeno: SIN_ID, rol: OWNER },
     despues: misRecibosSinCambios,
   },
   [`${M2}registrarFirma`]: {
     clase: "empleado",
     rechazo: noAutorizado,
+    noAplica: { rol: OWNER },
     llamar: (x) => misRecibos.registrarFirma({ path: firmaFrontera(x.propio.id) }),
-    rol: { quien: "admin", esperado: noAutorizado },
     ajeno: { llamar: (x) => misRecibos.registrarFirma({ path: firmaFrontera(x.victima.id) }), esperado: fallo(misErrors.firmaFallo) },
     invalido: { llamar: () => misRecibos.registrarFirma({ path: "../x.png" }), esperado: fallo(misErrors.firmaFallo) },
     despues: misRecibosSinCambios,
@@ -533,8 +553,8 @@ const CASOS: Record<string, Caso> = {
   [`${M2}descartarSubidaFirma`]: {
     clase: "empleado",
     rechazo: noAutorizado,
+    noAplica: { rol: OWNER },
     llamar: (x) => misRecibos.descartarSubidaFirma({ path: firmaFrontera(x.propio.id) }),
-    rol: { quien: "admin", esperado: noAutorizado },
     ajeno: { llamar: (x) => misRecibos.descartarSubidaFirma({ path: firmaFrontera(x.victima.id) }), esperado: fallo(misErrors.accionFallo) },
     invalido: { llamar: () => misRecibos.descartarSubidaFirma({ path: 5 }), esperado: fallo(misErrors.accionFallo) },
     despues: misRecibosSinCambios,
@@ -542,8 +562,8 @@ const CASOS: Record<string, Caso> = {
   [`${M2}obtenerUrlRecibo`]: {
     clase: "empleado",
     rechazo: noAutorizado,
+    noAplica: { rol: OWNER },
     llamar: () => misRecibos.obtenerUrlRecibo({ reciboId: reciboVictima.id, modo: "ver" }),
-    rol: { quien: "admin", esperado: noAutorizado },
     ajeno: { llamar: () => misRecibos.obtenerUrlRecibo({ reciboId: reciboVictima.id, modo: "ver" }), esperado: fallo(misErrors.noEncontrado) },
     invalido: { llamar: () => misRecibos.obtenerUrlRecibo({ reciboId: reciboVictima.id, modo: "imprimir" }), esperado: fallo(misErrors.verFallo) },
     despues: misRecibosSinCambios,
@@ -552,16 +572,15 @@ const CASOS: Record<string, Caso> = {
     clase: "empleado",
     rechazo: noAutorizado,
     llamar: () => misRecibos.obtenerUrlMiFirma({}),
-    rol: { quien: "admin", esperado: noAutorizado },
     invalido: { llamar: () => misRecibos.obtenerUrlMiFirma({ version: 0 }), esperado: fallo(misErrors.accionFallo) },
-    noAplica: { ajeno: SIN_ID },
+    noAplica: { ajeno: SIN_ID, rol: OWNER },
     despues: misRecibosSinCambios,
   },
   [`${M2}firmarRecibo`]: {
     clase: "empleado",
     rechazo: noAutorizado,
+    noAplica: { rol: OWNER },
     llamar: () => misRecibos.firmarRecibo({ reciboId: reciboVictima.id }),
-    rol: { quien: "admin", esperado: noAutorizado },
     ajeno: { llamar: () => misRecibos.firmarRecibo({ reciboId: reciboVictima.id }), esperado: fallo(misErrors.noEncontrado) },
     invalido: { llamar: () => misRecibos.firmarRecibo({ reciboId: "x" }), esperado: fallo(misErrors.firmarFallo) },
     despues: misRecibosSinCambios,
@@ -778,11 +797,11 @@ describe("action boundary matrix (GAP-04)", () => {
     return resultado;
   }
 
-  it("covers exactly the inventory's actions (55), each with every applicable column or a reason", () => {
+  it("covers exactly the inventory's actions (56), each with every applicable column or a reason", () => {
     const claves = inventarioAcciones()
       .map((accion) => accion.clave)
       .sort();
-    expect(claves).toHaveLength(55);
+    expect(claves).toHaveLength(56);
     expect(Object.keys(CASOS).sort()).toEqual(claves);
     for (const [clave, caso] of Object.entries(CASOS)) {
       if (caso.clase !== "empleado" && caso.clase !== "admin") continue;

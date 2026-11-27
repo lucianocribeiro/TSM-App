@@ -12,9 +12,13 @@ import { extractText, getResolvedPDFJS } from "unpdf";
 export const MAX_PAGINAS_DNI = 20;
 export const TIEMPO_MAXIMO_DNI_MS = 5_000;
 
+// CR-8: every page is read. dni_distinto: at least one page shows a DNI
+// that is not the account's (paginas: those page numbers, from 1, and never
+// the DNI values).
 export type ResultadoDni =
   | { estado: "encontrado" }
   | { estado: "no_encontrado" }
+  | { estado: "dni_distinto"; paginas: number[] }
   | { estado: "no_verificable"; motivo: "sin_texto" | "ilegible" | "demasiado_grande" | "tiempo_agotado" }
   | { estado: "sin_dni" };
 
@@ -27,6 +31,40 @@ export function patronDni(dni: string | null): RegExp | null {
   const digitos = dni?.trim() ?? "";
   if (!/^\d{7,8}$/.test(digitos)) return null;
   return new RegExp(`(?<!\\d)${digitos.split("").join("[.\\s]?")}(?!\\d)`, "u");
+}
+
+// A DNI printed as such on a page (CR-8): a "DNI", "D.N.I.", "Documento" or
+// "CUIL" label, then within a few non-digit characters (": ", " Nro. ") the
+// number: a CUIL (2 digits, the DNI, 1 digit, with optional "-" or spaces)
+// or a DNI (7 or 8 digits, with optional single "." or spaces between
+// groups). Unlabelled numbers (amounts, the employer's CUIT, dates) are not
+// DNIs here, so they never count as a different DNI.
+const DNI_ROTULADO =
+  /(?<![\p{L}\d])(?:d\.?\s?n\.?\s?i\.?|documento|c\.?\s?u\.?\s?i\.?\s?l\.?)(?!\p{L})[^\d]{0,15}?(\d{2}[-\s]?\d{7,8}[-\s]?\d|\d{1,2}[.\s]?\d{3}[.\s]?\d{3})(?!\d)/giu;
+
+// The DNI digits of a labelled number, without leading zeros (a CUIL keeps
+// its middle part), or null when it is not one.
+function digitosDni(numero: string): string | null {
+  const digitos = numero.replace(/\D/gu, "");
+  const dni = digitos.length === 11 ? digitos.slice(2, 10) : digitos.length === 7 || digitos.length === 8 ? digitos : null;
+  return dni === null ? null : dni.replace(/^0+/u, "");
+}
+
+// The labelled DNIs of a page (digits, no leading zeros).
+export function dnisDePagina(texto: string): string[] {
+  return [...texto.matchAll(DNI_ROTULADO)].map((m) => digitosDni(m[1])).filter((d): d is string => d !== null && d !== "");
+}
+
+// Pure (CR-8): the check over the text of every page, for a usable DNI.
+// - dni_distinto: a page shows a labelled DNI that is not the account's;
+// - encontrado: no such page, and the account's DNI is on at least one page;
+// - no_encontrado: neither (today's behaviour when no DNI is found at all).
+export function resultadoDniDePaginas(paginas: readonly string[], patron: RegExp, dni: string): ResultadoDni {
+  const propio = dni.trim().replace(/^0+/u, "");
+  const distintas = paginas.flatMap((pagina, i) => (dnisDePagina(pagina).some((d) => d !== propio) ? [i + 1] : []));
+  if (distintas.length > 0) return { estado: "dni_distinto", paginas: distintas };
+  // Page by page, so no match is made of digits from two pages.
+  return paginas.some((pagina) => patron.test(pagina)) ? { estado: "encontrado" } : { estado: "no_encontrado" };
 }
 
 export type MotivoNoVerificable = Extract<ResultadoDni, { estado: "no_verificable" }>["motivo"];
@@ -91,8 +129,7 @@ export async function verificarDniEnPdf(bytes: Uint8Array, dni: string | null): 
   const texto = await extraerTextoPdf(bytes);
   if (!texto.ok) return { estado: "no_verificable", motivo: texto.motivo };
   if (texto.paginas.every((pagina) => pagina.trim() === "")) return { estado: "no_verificable", motivo: "sin_texto" };
-  // Page by page, so no match is made of digits from two pages.
-  return texto.paginas.some((pagina) => patron.test(pagina)) ? { estado: "encontrado" } : { estado: "no_encontrado" };
+  return resultadoDniDePaginas(texto.paginas, patron, dni ?? "");
 }
 
 // ---------------------------------------------------------------------------

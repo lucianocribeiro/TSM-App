@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { copy } from "../src/lib/copy/es-AR";
 import { formatCopy } from "../src/lib/copy/format";
 import { copyMisRecibos } from "../src/lib/copy/mis-recibos";
+import { copyTiposRecibo } from "../src/lib/copy/tipos-recibo";
 import { adminNuevo, registro } from "./datos";
 import { loginAs, mainNav } from "./helpers";
 import { reciboPublicado } from "./recibos-datos";
@@ -11,7 +12,8 @@ import { createE2EUser, fillLegajo, localServiceClient } from "./service";
 // receipt in a new tab (no download before signing), draws a signature,
 // signs, sees Firmado and the counter go down, downloads the signed file and
 // changes the signature, while the earlier signed receipt keeps the first
-// one. Another employee sees nothing of it; an Admin is refused. Invented
+// one. Another employee sees nothing of it; an Admin (CR-8: Admins have
+// receipts too) sees only their own, never hers. Invented
 // names only. Accounts that end up with receipts or signatures stay in the
 // local e2e database (receipt and signature rows restrict deletion).
 
@@ -26,8 +28,9 @@ async function empleado(etiqueta: string) {
   return user;
 }
 
-const fila = (page: Page, etiqueta: string) =>
-  page.getByRole("list", { name: t.lista.label }).getByRole("listitem", { name: formatCopy(t.lista.periodo, { periodo: etiqueta }) });
+const SUELDO = copyTiposRecibo.completo.sueldo;
+const nombreItem = (etiqueta: string) => formatCopy(t.lista.item, { tipo: SUELDO, periodo: etiqueta });
+const fila = (page: Page, etiqueta: string) => page.getByRole("list", { name: t.lista.label }).getByRole("listitem", { name: nombreItem(etiqueta) });
 
 // A signature drawn with the mouse: a few strokes across the pad.
 async function dibujar(page: Page) {
@@ -95,10 +98,10 @@ test("Empleado: counter, view in a new tab, draw, sign, download, change the sig
   // First signing: the drawing comes first, then the confirmation.
   await r1.getByRole("button", { name: t.acciones.firmar }).click();
   await guardarDibujo(page);
-  const confirmar = page.getByRole("dialog", { name: formatCopy(t.firmar.title, { periodo: primero.etiqueta }) });
+  const confirmar = page.getByRole("dialog", { name: formatCopy(t.firmar.title, { tipo: SUELDO, periodo: primero.etiqueta }) });
   await expect(confirmar.getByTestId("declaracion-firma")).toHaveText(t.firmar.declaracion);
   await confirmar.getByRole("button", { name: t.firmar.confirmar }).click();
-  await expect(page.getByText(formatCopy(t.firmar.exito, { periodo: primero.etiqueta }))).toBeVisible();
+  await expect(page.getByText(formatCopy(t.firmar.exito, { tipo: SUELDO, periodo: primero.etiqueta }))).toBeVisible();
   await expect(r1.getByText(t.estados.firmado, { exact: true })).toBeVisible();
   await expect(mainNav(page).getByRole("link", { name: formatCopy(copy.nav.misRecibosPendiente, { label: copy.nav.misRecibos }) })).toBeVisible();
 
@@ -123,13 +126,13 @@ test("Empleado: counter, view in a new tab, draw, sign, download, change the sig
   // The second receipt signs with the new signature, no drawing asked.
   const r2 = fila(page, segundo.etiqueta);
   await r2.getByRole("button", { name: t.acciones.firmar }).click();
-  await page.getByRole("dialog", { name: formatCopy(t.firmar.title, { periodo: segundo.etiqueta }) }).getByRole("button", { name: t.firmar.confirmar }).click();
+  await page.getByRole("dialog", { name: formatCopy(t.firmar.title, { tipo: SUELDO, periodo: segundo.etiqueta }) }).getByRole("button", { name: t.firmar.confirmar }).click();
   await expect(r2.getByText(t.estados.firmado, { exact: true })).toBeVisible();
   expect((await service.from("recibos").select("firma_id").eq("id", segundo.id).single()).data?.firma_id).toBe(versiones![1].id);
   await expect(mainNav(page).getByRole("link", { name: copy.nav.misRecibos, exact: true })).toBeVisible();
 });
 
-test("another employee sees none of it; an Admin is refused on /mis-recibos and has no menu item", async ({ page }) => {
+test("another employee sees none of it; an Admin has Mis Recibos with only their own receipts (CR-8)", async ({ page }) => {
   const ana = await empleado("ana-ajena");
   const beto = await empleado("beto");
   const admin = await adminNuevo("mis-recibos-admin-2", cuentas.add);
@@ -138,12 +141,14 @@ test("another employee sees none of it; an Admin is refused on /mis-recibos and 
   await loginAs(page, beto);
   await page.goto("/mis-recibos");
   await expect(page.getByTestId("mis-recibos-vacio")).toBeVisible();
-  await expect(page.getByText(formatCopy(t.lista.periodo, { periodo: recibo.etiqueta }))).toHaveCount(0);
+  await expect(page.getByText(nombreItem(recibo.etiqueta))).toHaveCount(0);
   await page.getByRole("button", { name: copy.auth.logout }).click();
   await expect(page).toHaveURL(/\/login$/);
 
   await loginAs(page, admin);
-  await expect(mainNav(page).getByRole("link", { name: copy.nav.misRecibos })).toHaveCount(0);
-  await page.goto("/mis-recibos");
-  await expect(page).toHaveURL(/\/mi-legajo$/);
+  await mainNav(page).getByRole("link", { name: copy.nav.misRecibos, exact: true }).click();
+  await expect(page).toHaveURL(/\/mis-recibos$/);
+  await expect(page.getByRole("heading", { level: 1, name: t.title })).toBeVisible();
+  await expect(page.getByTestId("mis-recibos-vacio")).toBeVisible();
+  await expect(page.getByText(nombreItem(recibo.etiqueta))).toHaveCount(0);
 });

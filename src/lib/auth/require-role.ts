@@ -15,6 +15,15 @@ export async function requireRole(role: AppRole): Promise<SessionUser> {
   return user;
 }
 
+// Any active account, whatever its role (CR-8: Mis Recibos, for Empleados
+// and Admins). Same redirects as requireRole.
+export async function requireActivo(): Promise<SessionUser> {
+  const user = await getSessionUser();
+  if (!user) redirect(LOGIN_PATH);
+  if (user.cuenta?.estadoCuenta !== "activa") redirect(HOME_PATH);
+  return user;
+}
+
 // ---------------------------------------------------------------------------
 // Server Actions
 // ---------------------------------------------------------------------------

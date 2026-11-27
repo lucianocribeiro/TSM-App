@@ -1,6 +1,8 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { pdfConTexto } from "../tests/pdf-minimo";
 import { pngFirma } from "../tests/png-minimo";
+import { mesActual } from "../src/lib/recibos/mes-actual";
+import type { TipoRecibo } from "../src/lib/recibos/tipo-recibo";
 import { localServiceClient } from "./service";
 
 // F2-05 e2e fixtures, written with the service role: a published receipt
@@ -9,11 +11,23 @@ import { localServiceClient } from "./service";
 export const RECIBOS_BUCKET = "recibos";
 export const FIRMAS_BUCKET = "firmas";
 
-// CR-7: June and December periods take an aguinaldo slot too. Tests that are
-// not about it use the other months, so each row has exactly one receipt.
-export const MESES_SIN_AGUINALDO = [1, 2, 3, 4, 5, 7, 8, 9, 10, 11] as const;
-export const MESES_AGUINALDO = [6, 12] as const;
+// CR-8: every receipt type in every month, so any month will do.
+export const MESES_SIN_AGUINALDO = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 export const mesAleatorio = (meses: readonly number[] = MESES_SIN_AGUINALDO) => meses[randomInt(0, meses.length)];
+
+// CR-8 (D5): the UI creates only the current month or earlier ones. A past
+// month (before this year) with no period yet, for the "Nuevo período" dialog.
+export async function mesPasadoLibre(): Promise<{ anio: number; mes: number }> {
+  const service = localServiceClient();
+  const hasta = mesActual().anio;
+  for (let intento = 0; intento < 80; intento++) {
+    const anio = randomInt(2000, hasta);
+    const mes = mesAleatorio();
+    const { data } = await service.from("recibo_periodos").select("id").eq("anio", anio).eq("mes", mes).maybeSingle();
+    if (!data) return { anio, mes };
+  }
+  throw new Error("no free past month");
+}
 
 // A published period in a month no other test uses.
 export async function periodoPublicado(
@@ -48,7 +62,7 @@ export async function reciboEnPeriodo(
   periodo: { id: string; anio: number; mes: number },
   empleadoId: string,
   adminId: string,
-  tipo: "sueldo" | "aguinaldo" = "sueldo",
+  tipo: TipoRecibo = "sueldo",
 ) {
   const service = localServiceClient();
   const path = `${empleadoId}/${periodo.id}/${randomUUID()}.pdf`;

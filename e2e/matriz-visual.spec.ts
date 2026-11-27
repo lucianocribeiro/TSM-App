@@ -3,6 +3,8 @@ import { expect, test, type Browser, type Locator, type Page } from "@playwright
 import { copy } from "../src/lib/copy/es-AR";
 import { copyMisRecibos } from "../src/lib/copy/mis-recibos";
 import { copyRecibos } from "../src/lib/copy/recibos";
+import { copyTiposRecibo } from "../src/lib/copy/tipos-recibo";
+import type { TipoRecibo } from "../src/lib/recibos/tipo-recibo";
 import { pdfConTexto } from "../tests/pdf-minimo";
 import { formatCopy } from "../src/lib/copy/format";
 import { THEME_COOKIE, type Theme } from "../src/lib/theme/theme";
@@ -13,7 +15,6 @@ import {
   archivoReemplazado,
   firmaRegistrada,
   firmadoConServicio,
-  MESES_AGUINALDO,
   mesAleatorio,
   periodoPublicado,
   reciboEnPeriodo,
@@ -110,63 +111,79 @@ type Pantalla = {
 };
 
 // F2-04: an Admin on a draft receipts period with one named employee row.
-// aguinaldo (CR-7): a June or December period, two slots per row.
-async function abrirRecibos(page: Page, etiqueta: string, { aguinaldo = false } = {}): Promise<string> {
+// CR-8: tipos seeds those receipts for the employee (one line each), and
+// sinDni adds an account without a DNI in its legajo (no upload controls).
+async function abrirRecibos(page: Page, etiqueta: string, { tipos = [] as TipoRecibo[], sinDni = false } = {}): Promise<string> {
   const admin = await adminNuevo(`visual-${etiqueta}`, cuentas.add);
   const empleado = await createE2EUser(`visual-${etiqueta}-empleado`);
   cuentas.add(empleado.id);
   const nombre = `Visual ${randomUUID().slice(0, 6)}`;
   await fillLegajo(empleado.id, { nombres: nombre, apellido: "Recibos", dni: "27333444" });
+  if (sinDni) {
+    const otro = await createE2EUser(`visual-${etiqueta}-sin-dni`);
+    cuentas.add(otro.id);
+    await fillLegajo(otro.id, { nombres: nombre, apellido: "Sin DNI", dni: null });
+  }
   const service = localServiceClient();
-  let periodoId = "";
-  for (let intento = 0; intento < 50 && !periodoId; intento++) {
+  let periodo: { id: string; anio: number; mes: number } | null = null;
+  for (let intento = 0; intento < 50 && !periodo; intento++) {
     const { data } = await service
       .from("recibo_periodos")
-      .insert({
-        anio: 2030 + Math.floor(Math.random() * 70),
-        mes: aguinaldo ? mesAleatorio(MESES_AGUINALDO) : mesAleatorio(),
-        created_by: admin.id,
-      })
-      .select("id")
+      .insert({ anio: 2030 + Math.floor(Math.random() * 70), mes: mesAleatorio(), created_by: admin.id })
+      .select("id, anio, mes")
       .single();
-    periodoId = data?.id ?? "";
+    periodo = data;
   }
-  expect(periodoId).not.toBe("");
+  expect(periodo).not.toBeNull();
+  for (const tipo of tipos) await reciboEnPeriodo(periodo!, empleado.id, admin.id, tipo);
   await loginAs(page, admin);
-  await page.goto(`/recibos?periodo=${periodoId}`);
+  await page.goto(`/recibos?periodo=${periodo!.id}`);
   return `${nombre} Recibos`;
 }
 let filaVisual = "";
 
+// CR-8: the first Sueldo through "Agregar recibo", later ones through the line's Reemplazar.
+async function subirVisual(page: Page, nombre: string, lineas: string[]) {
+  const fila = page.getByRole("listitem", { name: nombre });
+  // Rendered first, so a missing line really means "no Sueldo yet".
+  await expect(fila).toBeVisible();
+  const existente = fila.locator('[data-testid="linea-recibo"][data-tipo="sueldo"]');
+  const destino = (await existente.count()) > 0 ? existente : fila.getByTestId("agregar-recibo");
+  await destino.locator('input[type="file"]').setInputFiles({ name: "recibo.pdf", mimeType: "application/pdf", buffer: pdfConTexto(lineas) });
+}
+
 // F2-05: an Empleado on Mis Recibos with one pending receipt, and a
 // registered signature when asked.
-// aguinaldo (CR-7): a June or December period with both receipts. Returns
-// the aguinaldo item's label when there is one.
-async function abrirMisRecibos(page: Page, etiqueta: string, { conRecibo = true, conFirma = false, aguinaldo = false } = {}) {
+// varios (CR-8): one period with Sueldo, Vacaciones and Aguinaldo. comoAdmin
+// (CR-8): the same screen for an Admin with their own receipt. Returns the
+// label of the last item seeded when there are several.
+async function abrirMisRecibos(page: Page, etiqueta: string, { conRecibo = true, conFirma = false, varios = false, comoAdmin = false } = {}) {
   const admin = await adminNuevo(`visual-${etiqueta}-admin`, cuentas.add);
-  const empleado = await createE2EUser(`visual-${etiqueta}`);
-  cuentas.add(empleado.id);
-  await fillLegajo(empleado.id, { nombres: "Visual", apellido: "Mis Recibos" });
-  let etiquetaAguinaldo = "";
-  if (aguinaldo) {
-    const periodo = await periodoPublicado(admin.id, MESES_AGUINALDO);
-    await reciboEnPeriodo(periodo, empleado.id, admin.id, "sueldo");
-    const recibo = await reciboEnPeriodo(periodo, empleado.id, admin.id, "aguinaldo");
-    etiquetaAguinaldo = formatCopy(copyMisRecibos.lista.periodoAguinaldo, { periodo: recibo.etiqueta });
-  } else if (conRecibo) await reciboPublicado(empleado.id, admin.id);
-  if (conFirma) await firmaRegistrada(empleado.id);
-  await loginAs(page, empleado);
+  const titular = comoAdmin ? await adminNuevo(`visual-${etiqueta}-titular`, cuentas.add) : await createE2EUser(`visual-${etiqueta}`);
+  if (!comoAdmin) cuentas.add(titular.id);
+  await fillLegajo(titular.id, { nombres: "Visual", apellido: comoAdmin ? "Admin Mis Recibos" : "Mis Recibos" });
+  let ultimo = "";
+  if (varios) {
+    const periodo = await periodoPublicado(admin.id);
+    for (const tipo of ["sueldo", "vacaciones", "aguinaldo"] as const) {
+      const recibo = await reciboEnPeriodo(periodo, titular.id, admin.id, tipo);
+      ultimo = formatCopy(copyMisRecibos.lista.item, { tipo: copyTiposRecibo.completo[tipo], periodo: recibo.etiqueta });
+    }
+  } else if (conRecibo) await reciboPublicado(titular.id, admin.id);
+  if (conFirma) await firmaRegistrada(titular.id);
+  await loginAs(page, titular);
   await page.goto("/mis-recibos");
-  return etiquetaAguinaldo;
+  return ultimo;
 }
-let misRecibosAguinaldo = "";
+let misRecibosVarios = "";
 const misRecibos = copyMisRecibos;
 
 // F2-06: an Admin on Estado de firmas for a published period with a signed
 // receipt (with a replaced file and a DNI override) and a pending one; with
 // detalle, the signed receipt's detail is open (from the URL, so it survives
-// every reload).
-async function abrirEstado(page: Page, etiqueta: string, { detalle = false, aguinaldo = false } = {}): Promise<string> {
+// every reload). varios (CR-8): the signer also has pending Vacaciones and
+// Aguinaldo receipts.
+async function abrirEstado(page: Page, etiqueta: string, { detalle = false, varios = false } = {}): Promise<string> {
   const admin = await adminNuevo(`visual-${etiqueta}`, cuentas.add);
   await fillLegajo(admin.id, { nombres: "Visual", apellido: "Admin Estado" });
   const sufijo = randomUUID().slice(0, 6);
@@ -176,10 +193,12 @@ async function abrirEstado(page: Page, etiqueta: string, { detalle = false, agui
   cuentas.add(pendiente.id);
   await fillLegajo(firmante.id, { nombres: `Visual ${sufijo}`, apellido: "Firmado" });
   await fillLegajo(pendiente.id, { nombres: `Visual ${sufijo}`, apellido: "Pendiente" });
-  const periodo = await periodoPublicado(admin.id, aguinaldo ? MESES_AGUINALDO : undefined);
+  const periodo = await periodoPublicado(admin.id);
   const recibo = await reciboEnPeriodo(periodo, firmante.id, admin.id);
-  // CR-7: the signer also has a pending aguinaldo; the other one has none.
-  if (aguinaldo) await reciboEnPeriodo(periodo, firmante.id, admin.id, "aguinaldo");
+  if (varios) {
+    await reciboEnPeriodo(periodo, firmante.id, admin.id, "vacaciones");
+    await reciboEnPeriodo(periodo, firmante.id, admin.id, "aguinaldo");
+  }
   await archivoReemplazado({ id: recibo.id, periodoId: periodo.id }, firmante.id, admin.id);
   const override = await localServiceClient()
     .from("recibo_overrides")
@@ -420,23 +439,21 @@ const PANTALLAS: Pantalla[] = [
       await abrirRecibos(page, "recibos-nuevo");
     },
     trasCargar: async (page) => {
-      await page.getByRole("button", { name: copyRecibos.periodos.nuevo }).click();
+      await page.getByTestId("fila-vistas").getByRole("button", { name: copyRecibos.periodos.nuevo }).click();
     },
     lista: (page) => page.getByRole("dialog", { name: copyRecibos.nuevoPeriodo.title }),
   },
   {
-    // The DNI question after an upload whose file has another DNI.
+    // The DNI question after an upload whose file has another DNI (CR-8:
+    // naming the page).
     nombre: "recibos-dialogo-dni",
     abrir: async (page) => {
       filaVisual = await abrirRecibos(page, "recibos-dni");
     },
     trasCargar: async (page) => {
-      await page
-        .getByRole("listitem", { name: filaVisual })
-        .locator('input[type="file"]')
-        .setInputFiles({ name: "recibo.pdf", mimeType: "application/pdf", buffer: pdfConTexto(["RECIBO DE PRUEBA", "DNI 11222333"]) });
+      await subirVisual(page, filaVisual, ["RECIBO DE PRUEBA", "DNI 11222333"]);
     },
-    lista: (page) => page.getByRole("dialog", { name: copyRecibos.dialogos.dniNoEncontrado.title }),
+    lista: (page) => page.getByRole("dialog", { name: copyRecibos.dialogos.dniDistinto.title }),
   },
   {
     // CR-6: a registered file without the "Firma Empleado" spot.
@@ -445,10 +462,7 @@ const PANTALLAS: Pantalla[] = [
       filaVisual = await abrirRecibos(page, "recibos-lugar");
     },
     trasCargar: async (page) => {
-      await page
-        .getByRole("listitem", { name: filaVisual })
-        .locator('input[type="file"]')
-        .setInputFiles({ name: "recibo.pdf", mimeType: "application/pdf", buffer: pdfConTexto(["RECIBO DE PRUEBA", "DNI 27333444"]) });
+      await subirVisual(page, filaVisual, ["RECIBO DE PRUEBA", "DNI 27333444"]);
       // Each combination reloads and uploads again: from the second one on,
       // the employee has a receipt and the replacement question comes first.
       const reemplazo = page.getByRole("dialog", { name: copyRecibos.dialogos.reemplazo.title });
@@ -473,28 +487,52 @@ const PANTALLAS: Pantalla[] = [
     lista: (page) => page.getByRole("dialog").getByTestId("detalle-firma-imagen"),
   },
   {
-    // CR-7: Carga in June or December, two slots per row.
-    nombre: "recibos-aguinaldo",
+    // CR-8: Carga with several types for one account (one line each, and
+    // "Agregar recibo" with the free type) and a row without a DNI.
+    nombre: "recibos-tipos",
     abrir: async (page) => {
-      filaVisual = await abrirRecibos(page, "recibos-aguinaldo", { aguinaldo: true });
+      filaVisual = await abrirRecibos(page, "recibos-tipos", { tipos: ["sueldo", "vacaciones", "aguinaldo"], sinDni: true });
     },
-    lista: (page) => page.getByRole("listitem", { name: filaVisual }).getByRole("group", { name: copyRecibos.tipos.aguinaldo }),
+    lista: (page) => page.locator('[data-testid="fila-recibo"][data-sin-dni="true"]').filter({ hasText: copyRecibos.fila.sinDni }).first(),
   },
   {
-    // CR-7: Estado de firmas in June or December, both types and their counts.
-    nombre: "recibos-estado-aguinaldo",
+    // CR-8: the Quitar confirmation on a pending receipt.
+    nombre: "recibos-quitar",
     abrir: async (page) => {
-      estadoVisual = await abrirEstado(page, "recibos-estado-aguinaldo", { aguinaldo: true });
+      filaVisual = await abrirRecibos(page, "recibos-quitar", { tipos: ["sueldo", "otro"] });
     },
-    lista: (page) => page.getByTestId("conteo-estado-aguinaldo"),
+    trasCargar: async (page) => {
+      await page
+        .getByRole("listitem", { name: filaVisual })
+        .locator('[data-testid="linea-recibo"][data-tipo="otro"]')
+        .getByRole("button", { name: copyRecibos.fila.quitar })
+        .click();
+    },
+    lista: (page) => page.getByRole("dialog", { name: copyRecibos.dialogos.quitar.title }).getByTestId("quitar-cuerpo"),
   },
   {
-    // CR-7: Mis Recibos with the sueldo and the aguinaldo of one period.
-    nombre: "mis-recibos-aguinaldo",
+    // CR-8: Estado de firmas with several types and a counts line per other type.
+    nombre: "recibos-estado-tipos",
     abrir: async (page) => {
-      misRecibosAguinaldo = await abrirMisRecibos(page, "mis-recibos-aguinaldo", { aguinaldo: true });
+      estadoVisual = await abrirEstado(page, "recibos-estado-tipos", { varios: true });
     },
-    lista: (page) => page.getByRole("listitem", { name: misRecibosAguinaldo }),
+    lista: (page) => page.getByTestId("conteo-estado-tipo").first(),
+  },
+  {
+    // CR-8: Mis Recibos with Sueldo, Vacaciones and Aguinaldo of one period.
+    nombre: "mis-recibos-tipos",
+    abrir: async (page) => {
+      misRecibosVarios = await abrirMisRecibos(page, "mis-recibos-tipos", { varios: true });
+    },
+    lista: (page) => page.getByRole("listitem", { name: misRecibosVarios }),
+  },
+  {
+    // CR-8: an Admin on their own Mis Recibos, with the menu item.
+    nombre: "mis-recibos-admin",
+    abrir: async (page) => {
+      await abrirMisRecibos(page, "mis-recibos-admin", { comoAdmin: true, conFirma: true });
+    },
+    lista: (page) => page.getByTestId("mi-recibo"),
   },
   {
     nombre: "mis-recibos",

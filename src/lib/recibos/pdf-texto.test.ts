@@ -3,8 +3,17 @@ import { degrees, PDFDocument, rgb, StandardFonts } from "@cantoo/pdf-lib";
 
 vi.mock("server-only", () => ({}));
 
-const { DISTANCIA_MAX_LINEA_PT, extraerTextoPdf, MAX_LUGARES_FIRMA, MAX_PAGINAS_DNI, patronDni, ubicarLugaresFirma, verificarDniEnPdf } =
-  await import("./pdf-texto");
+const {
+  DISTANCIA_MAX_LINEA_PT,
+  dnisDePagina,
+  extraerTextoPdf,
+  MAX_LUGARES_FIRMA,
+  MAX_PAGINAS_DNI,
+  patronDni,
+  resultadoDniDePaginas,
+  ubicarLugaresFirma,
+  verificarDniEnPdf,
+} = await import("./pdf-texto");
 
 // Invented values only: no real DNI, CUIL or name.
 const DNI = "12345678";
@@ -57,7 +66,6 @@ describe("verificarDniEnPdf: found", () => {
 
 describe("verificarDniEnPdf: not found", () => {
   it.each([
-    ["a different number", "DNI 87654321"],
     ["digits embedded after another digit", "Cuenta 112345678"],
     ["digits embedded before another digit", "Cuenta 123456789"],
     ["dotted, followed by a digit", "Ref 12.345.6789"],
@@ -70,6 +78,49 @@ describe("verificarDniEnPdf: not found", () => {
   it("does not join digits across two pages", async () => {
     const pdf = await pdfConTexto([["Total 1234"], ["5678 pesos"]]);
     expect(await verificarDniEnPdf(pdf, DNI)).toEqual({ estado: "no_encontrado" });
+  });
+});
+
+// CR-8 (D3): every page is read; a labelled DNI that is not the account's,
+// on any page, is a mismatch with its page numbers.
+describe("DNI on every page (CR-8)", () => {
+  const patron = patronDni(DNI)!;
+
+  it("finds the labelled DNIs of a page: DNI, D.N.I., Documento and CUIL; never an unlabelled number", () => {
+    expect(dnisDePagina("DNI 87654321")).toEqual(["87654321"]);
+    expect(dnisDePagina("D.N.I.: 23.456.789")).toEqual(["23456789"]);
+    expect(dnisDePagina("Documento Nro. 7.654.321")).toEqual(["7654321"]);
+    expect(dnisDePagina("C.U.I.L. 27-07654321-4")).toEqual(["7654321"]);
+    expect(dnisDePagina("CUIL 20 12345678 3")).toEqual(["12345678"]);
+    // The employer's CUIT, amounts, dates and account numbers are not DNIs.
+    expect(dnisDePagina("CUIT 30-71234567-8 Total 1.234.567,89 Fecha 01/11/2026 Cuenta 87654321")).toEqual([]);
+    expect(dnisDePagina("DNI 12..345.678")).toEqual([]);
+  });
+
+  it("matching DNI on every page: found", () => {
+    expect(resultadoDniDePaginas([`Hoja 1 DNI ${DNI}`, "Hoja 2 CUIL 20-12345678-3", "Hoja 3 sin datos"], patron, DNI)).toEqual({ estado: "encontrado" });
+  });
+
+  it("a different DNI on page 2: dni_distinto with that page (no DNI value)", () => {
+    expect(resultadoDniDePaginas([`DNI ${DNI}`, "DNI 87654321"], patron, DNI)).toEqual({ estado: "dni_distinto", paginas: [2] });
+    expect(resultadoDniDePaginas(["DNI 23456789", `DNI ${DNI}`, "CUIL 20-87654321-3"], patron, DNI)).toEqual({
+      estado: "dni_distinto",
+      paginas: [1, 3],
+    });
+  });
+
+  it("no DNI found at all: no_encontrado, as before", () => {
+    expect(resultadoDniDePaginas(["Recibo de haberes", "Total 1.234.567,89"], patron, DNI)).toEqual({ estado: "no_encontrado" });
+  });
+
+  it("leading zeros of a 7-digit DNI inside a CUIL still match", () => {
+    expect(resultadoDniDePaginas(["CUIL 20-07654321-3", `DNI ${DNI_7}`], patronDni(DNI_7)!, DNI_7)).toEqual({ estado: "encontrado" });
+  });
+
+  it("reads a real PDF: page 1 matches, page 2 has another DNI", async () => {
+    const pdf = await pdfConTexto([["RECIBO DE HABERES", `DNI ${DNI}`], ["RECIBO DE HABERES", "DNI 87654321"]]);
+    expect(await verificarDniEnPdf(pdf, DNI)).toEqual({ estado: "dni_distinto", paginas: [2] });
+    expect(await verificarDniEnPdf(await recibo("DNI 87654321"), DNI)).toEqual({ estado: "dni_distinto", paginas: [1] });
   });
 });
 

@@ -12,6 +12,7 @@ import { SignaturePad, type SignaturePadHandle } from "@/components/ui/Signature
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatCopy } from "@/lib/copy/format";
 import { copyMisRecibos } from "@/lib/copy/mis-recibos";
+import { copyTiposRecibo } from "@/lib/copy/tipos-recibo";
 import { fechaYHora } from "@/lib/format/fecha";
 import type { ReciboEmpleado } from "@/lib/recibos/mis-recibos-datos";
 import { createClient } from "@/lib/supabase/client";
@@ -24,9 +25,9 @@ type FirmaVista = { url: string; version: number };
 type MisRecibosScreenProps = { recibos: ReciboEmpleado[]; firmaInicial: FirmaVista | null; tieneFirma: boolean; listaFallo: boolean };
 
 const etiqueta = (r: Pick<ReciboEmpleado, "anio" | "mes">) => `${String(r.mes).padStart(2, "0")}/${r.anio}`;
-// "Recibo de sueldo MM/AAAA" or "Recibo de aguinaldo (SAC) MM/AAAA" (CR-7).
-const nombreRecibo = (r: Pick<ReciboEmpleado, "anio" | "mes" | "tipo">) =>
-  formatCopy(r.tipo === "aguinaldo" ? t.lista.periodoAguinaldo : t.lista.periodo, { periodo: etiqueta(r) });
+// The full type name and the period, e.g. "Recibo de vacaciones MM/AAAA" (CR-8).
+const datosRecibo = (r: Pick<ReciboEmpleado, "anio" | "mes" | "tipo">) => ({ tipo: copyTiposRecibo.completo[r.tipo], periodo: etiqueta(r) });
+const nombreRecibo = (r: Pick<ReciboEmpleado, "anio" | "mes" | "tipo">) => formatCopy(t.lista.item, datosRecibo(r));
 
 type Aviso = { texto: string; error: boolean };
 
@@ -117,7 +118,7 @@ export function MisRecibosScreen({ recibos, firmaInicial, tieneFirma, listaFallo
           }}
           onFirmado={() => {
             setAviso({
-              texto: formatCopy(firmando.tipo === "aguinaldo" ? t.firmar.exitoAguinaldo : t.firmar.exito, { periodo: etiqueta(firmando) }),
+              texto: formatCopy(t.firmar.exito, datosRecibo(firmando)),
               error: false,
             });
             setFirmando(null);
@@ -331,7 +332,7 @@ function ConfirmarDialog({
       onClose={() => {
         if (!pendiente) onCerrar();
       }}
-      title={formatCopy(recibo.tipo === "aguinaldo" ? t.firmar.titleAguinaldo : t.firmar.title, { periodo: etiqueta(recibo) })}
+      title={formatCopy(t.firmar.title, datosRecibo(recibo))}
       footer={
         <>
           <Button variant="secondary" onClick={onCerrar} disabled={pendiente}>

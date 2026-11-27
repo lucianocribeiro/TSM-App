@@ -58,6 +58,32 @@ export async function eliminarRecibo(path: string): Promise<boolean> {
   }
 }
 
+// CR-8 (Quitar): removes the objects of a removed receipt. Returns the paths
+// still in storage afterwards (empty: all gone). A path Storage did not
+// report as removed counts as gone only when it no longer exists; a path
+// that is not a receipt path, or whose state cannot be read, counts as still
+// there (never a false "removed").
+export async function eliminarRecibos(paths: readonly string[]): Promise<string[]> {
+  const validos = [...new Set(paths)].filter((path) => parseReciboPath(path) !== null);
+  const invalidos = paths.filter((path) => parseReciboPath(path) === null);
+  if (validos.length === 0) return invalidos;
+  try {
+    const store = privilegiado().storage.from(RECIBOS_BUCKET);
+    const { data, error } = await store.remove(validos);
+    if (error) return [...validos, ...invalidos];
+    const borrados = new Set((data ?? []).map((objeto) => objeto.name));
+    const quedan: string[] = [];
+    for (const path of validos.filter((p) => !borrados.has(p))) {
+      // exists() answers data false (with a 400/404 error) for a missing object.
+      const existe = await store.exists(path);
+      if (existe.data !== false) quedan.push(path);
+    }
+    return [...quedan, ...invalidos];
+  } catch {
+    return [...validos, ...invalidos];
+  }
+}
+
 // The lazy orphan sweep of both receipts buckets (F2-03).
 export async function barrerHuerfanos(): Promise<BarridoRecibosResultado> {
   try {

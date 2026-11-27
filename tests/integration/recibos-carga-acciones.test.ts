@@ -47,7 +47,7 @@ async function existe(path: string): Promise<boolean> {
 }
 
 // Prepare and upload as the browser does; returns the path.
-async function subir(periodoId: string, cuerpo: Buffer, empleadoId = empleado.id, tipo: "sueldo" | "aguinaldo" = "sueldo"): Promise<string> {
+async function subir(periodoId: string, cuerpo: Buffer, empleadoId = empleado.id, tipo: "sueldo" | "vacaciones" | "aguinaldo" | "otro" = "sueldo"): Promise<string> {
   session.client = admin.client;
   const preparada = await acciones.prepararSubidaRecibo({ periodoId, empleadoId, tipo, tamano: cuerpo.byteLength, tipoArchivo: "application/pdf" });
   if (!preparada.ok || !preparada.data) throw new Error(`prepare failed: ${JSON.stringify(preparada)}`);
@@ -83,7 +83,8 @@ describe("registrarRecibo", () => {
   it("a mismatch asks first and keeps the file; the right confirmation records the override", async () => {
     const p = await nuevoPeriodo(service, admin.id, "borrador");
     const path = await subir(p.id, reciboCon("99888777"));
-    expect(await registrar(p.id, path)).toEqual({ ok: true, data: { estado: "confirmar_dni", motivo: "dni_no_encontrado" } });
+    // CR-8: a labelled DNI that is not the employee's names its page.
+    expect(await registrar(p.id, path)).toEqual({ ok: true, data: { estado: "confirmar_dni", motivo: "dni_no_encontrado", paginas: [1] } });
     expect(await existe(path)).toBe(true);
     expect(await filaDe(p.id)).toBeNull();
 
@@ -149,7 +150,8 @@ describe("registrarRecibo", () => {
     const p = await nuevoPeriodo(service, admin.id, "borrador");
     expect((await registrar(p.id, await subir(p.id, reciboCon(DNI)))).ok).toBe(true);
     const path = await subir(p.id, reciboCon("99888777"));
-    expect(await registrar(p.id, path)).toEqual({ ok: true, data: { estado: "confirmar_dni", motivo: "dni_no_encontrado" } });
+    // CR-8: a labelled DNI that is not the employee's names its page.
+    expect(await registrar(p.id, path)).toEqual({ ok: true, data: { estado: "confirmar_dni", motivo: "dni_no_encontrado", paginas: [1] } });
     expect(await registrar(p.id, path, { confirmarDni: "dni_no_encontrado" })).toEqual({
       ok: true,
       data: { estado: "confirmar_reemplazo", firmado: false },
@@ -190,7 +192,7 @@ describe("descartarSubidaRecibo", () => {
 });
 
 describe("prepararSubidaRecibo and obtenerUrlReciboAdmin", () => {
-  it("refuses a closed period and a non-eligible account, and gives the Admin a link to the current file", async () => {
+  it("refuses a closed period and an account without DNI, and gives the Admin a link to the current file", async () => {
     const cerrado = await nuevoPeriodo(service, admin.id, "cerrado");
     session.client = admin.client;
     expect(await acciones.prepararSubidaRecibo({ periodoId: cerrado.id, empleadoId: empleado.id, tipo: "sueldo", tamano: 100, tipoArchivo: "application/pdf" })).toEqual({
@@ -198,9 +200,10 @@ describe("prepararSubidaRecibo and obtenerUrlReciboAdmin", () => {
       error: e.periodoCerrado,
     });
     const p = await nuevoPeriodo(service, admin.id, "borrador");
+    // CR-8: an Admin receives receipts too, but not without a DNI in the legajo.
     expect(await acciones.prepararSubidaRecibo({ periodoId: p.id, empleadoId: admin.id, tipo: "sueldo", tamano: 100, tipoArchivo: "application/pdf" })).toEqual({
       ok: false,
-      error: e.empleadoNoElegible,
+      error: e.sinDni,
     });
 
     const path = await subir(p.id, reciboCon(DNI));

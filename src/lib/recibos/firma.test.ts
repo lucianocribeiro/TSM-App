@@ -65,10 +65,17 @@ function pngDe(ancho: number, alto: number, colorType = 6): Uint8Array {
 type Respuesta = { data: unknown; error: unknown };
 function cliente(tablas: Record<string, Respuesta>, rpc: Respuesta = { data: VIEJO, error: null }) {
   const llamadas: unknown[][] = [];
+  // The filters of every read, as [table, method, ...args] (CR-8: owner scope).
+  const filtros: unknown[][] = [];
   const vacia = { data: null, error: null };
   const consulta = (tabla: string) => {
     const cadena: Record<string, unknown> = {};
-    for (const metodo of ["select", "eq", "limit", "order", "in"]) cadena[metodo] = () => cadena;
+    for (const metodo of ["select", "eq", "neq", "limit", "order", "in"]) {
+      cadena[metodo] = (...args: unknown[]) => {
+        filtros.push([tabla, metodo, ...args]);
+        return cadena;
+      };
+    }
     cadena.maybeSingle = async () => tablas[`${tabla}:una`] ?? tablas[tabla] ?? vacia;
     cadena.then = (ok: (r: Respuesta) => unknown) => Promise.resolve(tablas[`${tabla}:lista`] ?? tablas[tabla] ?? vacia).then(ok);
     return cadena;
@@ -82,6 +89,7 @@ function cliente(tablas: Record<string, Respuesta>, rpc: Respuesta = { data: VIE
       },
     } as never,
     llamadas,
+    filtros,
   };
 }
 
@@ -268,6 +276,19 @@ describe("pure helpers", () => {
     expect(nombreDescarga({ anio: 2026, mes: 3, tipo: "sueldo" })).toBe("Recibo-03-2026.pdf");
     expect(nombreDescarga({ anio: 2026, mes: 6, tipo: "aguinaldo" })).toBe("Recibo-Aguinaldo-06-2026.pdf");
     expect(nombreDescarga({ anio: 2026, mes: 12, tipo: "sueldo" })).toBe("Recibo-12-2026.pdf");
+    // CR-8: every type in any month.
+    expect(nombreDescarga({ anio: 2026, mes: 1, tipo: "vacaciones" })).toBe("Recibo-Vacaciones-01-2026.pdf");
+    expect(nombreDescarga({ anio: 2026, mes: 3, tipo: "aguinaldo" })).toBe("Recibo-Aguinaldo-03-2026.pdf");
+    expect(nombreDescarga({ anio: 2026, mes: 11, tipo: "otro" })).toBe("Recibo-Otro-11-2026.pdf");
+  });
+
+  it("CR-8: the receipt is read as the caller's own, in a visible period (an Admin reads every row under RLS)", async () => {
+    const { client, filtros } = cliente(tablasFirmar());
+    await firmar(client, YO, { reciboId: RECIBO }, () => AHORA);
+    const deRecibos = filtros.filter((f) => f[0] === "recibos");
+    expect(deRecibos).toContainEqual(["recibos", "eq", "id", RECIBO]);
+    expect(deRecibos).toContainEqual(["recibos", "eq", "empleado_id", YO]);
+    expect(deRecibos).toContainEqual(["recibos", "neq", "recibo_periodos.estado", "borrador"]);
   });
 
   it("maps every recibo_firmar hint; a missing and a foreign receipt read the same", () => {

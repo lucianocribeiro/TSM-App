@@ -1,4 +1,5 @@
-// Mis Recibos texts (F2-05), the employee's receipts screen. Only the
+// Mis Recibos texts (F2-05), the caller's own receipts screen (CR-8:
+// Empleados and Admins). Only the
 // /mis-recibos route and its server modules import this file. The Admin
 // receipts copy (./recibos.ts) never reaches this route (ESLint Admin-only
 // rule and bundle check).
@@ -8,11 +9,12 @@ export type CopyMisRecibos = {
   title: string;
   intro: string;
   vacio: { title: string; body: string };
-  // {periodo}: the sueldo receipt and (CR-7) the aguinaldo one.
-  lista: { label: string; periodo: string; periodoAguinaldo: string; firmadoEl: string };
+  // item: {tipo} the full type name (src/lib/copy/tipos-recibo.ts), {periodo} MM/AAAA.
+  lista: { label: string; item: string; firmadoEl: string };
   estados: { pendiente: string; firmado: string };
   acciones: { ver: string; firmar: string; descargar: string; firmando: string; abriendo: string };
-  firmar: { title: string; titleAguinaldo: string; declaracion: string; tuFirma: string; confirmar: string; exito: string; exitoAguinaldo: string };
+  // {tipo}, {periodo}, as in lista.item.
+  firmar: { title: string; declaracion: string; tuFirma: string; confirmar: string; exito: string };
   miFirma: {
     title: string;
     intro: string;
@@ -58,27 +60,24 @@ export type CopyMisRecibos = {
 export const copyMisRecibos: CopyMisRecibos = {
   kicker: "Recibos de sueldo",
   title: "Mis Recibos",
-  intro: "Acá ves tus recibos de sueldo. Firmalos para confirmar que los recibiste; una vez firmados, podés descargarlos.",
+  intro: "Acá ves tus recibos. Firmalos para confirmar que los recibiste; una vez firmados, podés descargarlos.",
   vacio: {
     title: "Todavía no tenés recibos",
     body: "Cuando se publique un recibo tuyo, lo vas a ver acá.",
   },
   lista: {
     label: "Tus recibos",
-    periodo: "Recibo de sueldo {periodo}",
-    periodoAguinaldo: "Recibo de aguinaldo (SAC) {periodo}",
+    item: "{tipo} {periodo}",
     firmadoEl: "Firmado el {fecha} a las {hora}",
   },
   estados: { pendiente: "Pendiente de firma", firmado: "Firmado" },
   acciones: { ver: "Ver", firmar: "Firmar", descargar: "Descargar", firmando: "Firmando…", abriendo: "Abriendo…" },
   firmar: {
-    title: "Firmar el recibo de sueldo {periodo}",
-    titleAguinaldo: "Firmar el recibo de aguinaldo (SAC) {periodo}",
-    declaracion: "Al firmar, confirmás que recibiste este recibo de sueldo.",
+    title: "Firmar: {tipo} {periodo}",
+    declaracion: "Al firmar, confirmás que recibiste este recibo.",
     tuFirma: "Tu firma",
     confirmar: "Firmar",
-    exito: "Firmaste el recibo de sueldo {periodo}. Ya podés descargarlo.",
-    exitoAguinaldo: "Firmaste el recibo de aguinaldo (SAC) {periodo}. Ya podés descargarlo.",
+    exito: "Firmaste: {tipo} {periodo}. Ya podés descargarlo.",
   },
   miFirma: {
     title: "Mi firma",

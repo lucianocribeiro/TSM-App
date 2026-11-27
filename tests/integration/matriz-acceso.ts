@@ -85,6 +85,23 @@ async function primera<T>(consulta: PromiseLike<{ data: T[] | null; error: { mes
   return fila;
 }
 
+// One recibo_quitados line per titular for the matrix (append-only: kept),
+// written with the service role.
+const quitadosMatriz = new Map<string, Promise<string>>();
+function quitadoPermanente(service: TypedClient, titular: string, periodo: string): Promise<string> {
+  let hecho = quitadosMatriz.get(titular);
+  if (!hecho) {
+    hecho = primera(
+      service
+        .from("recibo_quitados")
+        .insert({ periodo_id: periodo, empleado_id: titular, tipo: "vacaciones", estado_al_quitar: "borrador", quitado_por: titular })
+        .select("id"),
+    ).then((fila) => fila.id);
+    quitadosMatriz.set(titular, hecho);
+  }
+  return hecho;
+}
+
 const P = "permitido";
 const V = "sin-filas";
 const N = "denegado";
@@ -734,6 +751,37 @@ export const TABLAS: Record<
       admin: e(P, N, N, N),
       ...inactivo(e(V, N, N, N)),
       "cambio-forzado-propio": e(V, N, N, N),
+    },
+  },
+
+  // CR-8: the Quitar log. No grant and no policy for any API role: nobody
+  // reads or writes it from the app (recibo_quitar writes it); append-only.
+  recibo_quitados: {
+    preparar: async (service, titular) => {
+      const permanente = await reciboPermanente(service, titular.id);
+      return { id: await quitadoPermanente(service, titular.id, permanente.periodo), periodo: permanente.periodo };
+    },
+    estado: (service, titular) => filas(service.from("recibo_quitados").select("*").eq("empleado_id", titular.id).order("id")),
+    ops: {
+      select: (c, _l, _t, o) => r(c.from("recibo_quitados").select("id").eq("id", o.id)),
+      insert: (c, l, t, o) =>
+        r(
+          c
+            .from("recibo_quitados")
+            .insert({ periodo_id: o.periodo, empleado_id: t.id, tipo: "otro", estado_al_quitar: "borrador", quitado_por: l.id ?? t.id })
+            .select("id"),
+        ),
+      update: (c, _l, _t, o) => r(c.from("recibo_quitados").update({ tipo: "sueldo" }).eq("id", o.id).select("id")),
+      delete: (c, _l, _t, o) => r(c.from("recibo_quitados").delete().eq("id", o.id).select("id")),
+    },
+    limpiar: async () => undefined,
+    esperado: {
+      anon: e(N, N, N, N),
+      "empleado-propio": e(N, N, N, N),
+      "empleado-ajeno": e(N, N, N, N),
+      admin: e(N, N, N, N),
+      ...inactivo(e(N, N, N, N)),
+      "cambio-forzado-propio": e(N, N, N, N),
     },
   },
 

@@ -5,12 +5,13 @@ import { listarCuentas } from "@/lib/admin/cuentas";
 import { sessionWithRole } from "@/lib/auth/require-role";
 import { nombreCompleto } from "@/lib/cuentas/listado";
 import { copyRecibos, type EstadoFirmaFila } from "@/lib/copy/recibos";
+import { copyTiposRecibo } from "@/lib/copy/tipos-recibo";
 import { fechaYHora } from "@/lib/format/fecha";
 import type { Database } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
 import { nombreVisible, ordenarPersonas } from "./carga-datos";
 import { crearUrlFirmadaFirma, crearUrlFirmadaRecibo } from "./signed-url";
-import { admiteAguinaldo, tiposDelMes, type TipoRecibo } from "./tipo-recibo";
+import { ordenTipo, TIPOS_RECIBO, type TipoRecibo } from "./tipo-recibo";
 
 // Estado de firmas (F2-06, PRD Fase 2 RF-19 to RF-22), Admin only.
 //
@@ -73,9 +74,10 @@ export function parteAscii(texto: string | null | undefined): string {
     .replace(/^-+|-+$/g, "");
 }
 
-// Recibo-{Apellido}-{MM}-{AAAA}.pdf, and Recibo-{Apellido}-Aguinaldo-{MM}-{AAAA}.pdf
-// for the aguinaldo (CR-7); a replaced file adds -reemplazado-{n} (n: 1 for
-// the first file replaced). Without a surname: Recibo-{MM}-{AAAA}.
+// Recibo-{Apellido}-{MM}-{AAAA}.pdf for Sueldo, and
+// Recibo-{Apellido}-{Vacaciones|Aguinaldo|Otro}-{MM}-{AAAA}.pdf for the other
+// types (CR-7, CR-8); a replaced file adds -reemplazado-{n} (n: 1 for the
+// first file replaced). Without a surname: Recibo-{MM}-{AAAA}.
 export function nombreArchivoRecibo(input: {
   apellido: string | null;
   mes: number;
@@ -86,7 +88,7 @@ export function nombreArchivoRecibo(input: {
   const partes = [
     "Recibo",
     parteAscii(input.apellido),
-    input.tipo === "aguinaldo" ? "Aguinaldo" : "",
+    input.tipo ? copyTiposRecibo.archivo[input.tipo] : "",
     String(input.mes).padStart(2, "0"),
     String(input.anio),
   ].filter(Boolean);
@@ -136,7 +138,8 @@ async function personasDe(client: Client, ids: readonly string[]): Promise<Perso
 // ---------------------------------------------------------------------------
 // Estado de firmas of a period (RF-19, decision 6)
 // ---------------------------------------------------------------------------
-// One receipt type of a row (CR-7): its state, dates and Detalle handle.
+// One receipt of a row: its type, state, dates and Detalle handle. A
+// missing Sueldo is a line too (sin_recibo, no handle).
 export type ReciboDeFila = {
   tipo: TipoRecibo;
   reciboId: string | null;
@@ -146,23 +149,23 @@ export type ReciboDeFila = {
 };
 
 export type FilaEstado = {
-  // Handles only (React key, the Detalle link); never shown.
+  // Handle only (React key); never shown.
   empleadoId: string;
-  reciboId: string | null;
   nombre: string;
   // A deactivated account that has a receipt in the period.
   inactiva: boolean;
+  // The Sueldo receipt's state (sin_recibo when missing).
   estado: EstadoFirmaFila;
-  // dd/mm/aaaa HH:mm.
-  firmadoAt: string | null;
-  cargadoAt: string | null;
-  // One per receipt type of the month (sueldo first; the aguinaldo in June
-  // and December). The fields above are the sueldo receipt's.
+  // CR-8: Sueldo first (always, "Sin recibo" when missing), then every other
+  // receipt the account has in the period, in type order. Missing receipts
+  // of the other types are not lines.
   recibos: ReciboDeFila[];
 };
 
-// conteos: the sueldo receipts; conteosAguinaldo: June and December only.
-export type EstadoPeriodo = { filas: FilaEstado[]; conteos: Conteos; conteosAguinaldo: Conteos | null };
+// conteos: the Sueldo receipts (with Sin recibo); conteosTipos: one entry per
+// other type present in the period, in type order (signed and pending only).
+export type ConteoTipo = { tipo: TipoRecibo; firmados: number; pendientes: number };
+export type EstadoPeriodo = { filas: FilaEstado[]; conteos: Conteos; conteosTipos: ConteoTipo[] };
 
 type ReciboFila = {
   id: string;
@@ -183,65 +186,73 @@ function deFila(tipo: TipoRecibo, recibo: ReciboFila | undefined): ReciboDeFila 
   };
 }
 
-// The counts of one type over the rows (a missing aguinaldo is sin_recibo).
+// The counts of one type over the rows (only the lines of that type).
 export function contarTipo(filas: readonly FilaEstado[], tipo: TipoRecibo): Conteos {
   return contarEstados(filas.flatMap((fila) => fila.recibos.filter((recibo) => recibo.tipo === tipo)));
 }
 
-// Rows: every active Empleado, plus every account with a receipt in the
-// period even if it is no longer active (tagged), so no receipt is hidden.
-// mes: the period's month, for its receipt types (CR-7).
+// The other types present in the period, in type order, with their counts.
+export function conteosDeOtrosTipos(filas: readonly FilaEstado[]): ConteoTipo[] {
+  return TIPOS_RECIBO.filter((tipo) => tipo !== "sueldo").flatMap((tipo) => {
+    const conteo = contarTipo(filas, tipo);
+    return conteo.firmado + conteo.pendiente > 0 ? [{ tipo, firmados: conteo.firmado, pendientes: conteo.pendiente }] : [];
+  });
+}
+
+// Rows: every active account (Empleado or Admin, CR-8), plus every account
+// with a receipt in the period even if it is no longer active (tagged), so
+// no receipt is hidden.
 export function armarFilas(
   activos: readonly string[],
   recibos: readonly ReciboFila[],
   inactivas: ReadonlySet<string>,
   personas: readonly Persona[],
-  mes: number,
 ): FilaEstado[] {
-  const reciboDe = new Map(recibos.map((recibo) => [`${recibo.empleado_id}:${recibo.tipo}`, recibo]));
   const ids = new Set([...activos, ...recibos.map((recibo) => recibo.empleado_id)]);
   const porId = new Map(personas.map((persona) => [persona.id, persona]));
   const ordenadas = ordenarPersonas(
     [...ids].map((id) => porId.get(id) ?? { id, nombres: null, apellido: null, email: null }),
   );
   return ordenadas.map((persona) => {
-    const porTipo = tiposDelMes(mes).map((tipo) => deFila(tipo, reciboDe.get(`${persona.id}:${tipo}`)));
-    const sueldo = porTipo[0];
+    const propios = recibos.filter((recibo) => recibo.empleado_id === persona.id);
+    const sueldo = deFila("sueldo", propios.find((recibo) => recibo.tipo === "sueldo"));
+    const otros = propios
+      .filter((recibo) => recibo.tipo !== "sueldo")
+      .sort((a, b) => ordenTipo(a.tipo) - ordenTipo(b.tipo))
+      .map((recibo) => deFila(recibo.tipo, recibo));
     return {
       empleadoId: persona.id,
-      reciboId: sueldo.reciboId,
       nombre: nombreVisible(persona),
-      inactiva: porTipo.some((recibo) => recibo.reciboId !== null) && inactivas.has(persona.id),
+      inactiva: propios.length > 0 && inactivas.has(persona.id),
       estado: sueldo.estado,
-      firmadoAt: sueldo.firmadoAt,
-      cargadoAt: sueldo.cargadoAt,
-      recibos: porTipo,
+      recibos: [sueldo, ...otros],
     };
   });
 }
 
+// The roles that take part in receipts (CR-8, D4).
+const ROLES_CON_RECIBOS = ["empleado", "admin"] as const;
+
 export async function cargarEstadoPeriodo(periodoId: string): Promise<EstadoPeriodo | null> {
   if (!(await sessionWithRole("admin"))) return null;
   const client = await createClient();
-  // Only Empleado accounts take part in receipts (PRD Fase 2 RF-05,
-  // decision 1): the owner's role is filtered in the query itself, so a
-  // receipt owned by any other role never becomes a row.
+  // Empleado and Admin accounts take part in receipts (CR-8, D4): the
+  // owner's role is filtered in the query itself.
   const [periodo, perfiles, recibos] = await Promise.all([
-    client.from("recibo_periodos").select("mes").eq("id", periodoId).maybeSingle(),
-    client.from("profiles").select("id").eq("role", "empleado").eq("estado_cuenta", "activa"),
+    client.from("recibo_periodos").select("id").eq("id", periodoId).maybeSingle(),
+    client.from("profiles").select("id").in("role", [...ROLES_CON_RECIBOS]).eq("estado_cuenta", "activa"),
     client
       .from("recibos")
       .select("id, empleado_id, tipo, estado, firmado_at, cargado_at, profiles!recibos_empleado_id_fkey!inner(role, estado_cuenta)")
       .eq("periodo_id", periodoId)
-      .eq("profiles.role", "empleado"),
+      .in("profiles.role", [...ROLES_CON_RECIBOS]),
   ]);
   if (periodo.error || !periodo.data || perfiles.error || recibos.error) return null;
-  const mes = periodo.data.mes;
   const activos = (perfiles.data ?? []).map((perfil) => perfil.id);
   const activosSet = new Set(activos);
   const filasRecibo = recibos.data ?? [];
 
-  // Empleados with a receipt here that are not active now (tagged).
+  // Accounts with a receipt here that are not active now (tagged).
   const otros = [...new Set(filasRecibo.map((r) => r.empleado_id).filter((id) => !activosSet.has(id)))];
   const inactivas = new Set<string>();
   for (const recibo of filasRecibo) {
@@ -250,12 +261,8 @@ export async function cargarEstadoPeriodo(periodoId: string): Promise<EstadoPeri
 
   const personas = await personasDe(client, [...activos, ...otros]);
   if (!personas) return null;
-  const filas = armarFilas(activos, filasRecibo, inactivas, personas, mes);
-  return {
-    filas,
-    conteos: contarTipo(filas, "sueldo"),
-    conteosAguinaldo: admiteAguinaldo(mes) ? contarTipo(filas, "aguinaldo") : null,
-  };
+  const filas = armarFilas(activos, filasRecibo, inactivas, personas);
+  return { filas, conteos: contarTipo(filas, "sueldo"), conteosTipos: conteosDeOtrosTipos(filas) };
 }
 
 // ---------------------------------------------------------------------------
@@ -412,10 +419,9 @@ export async function cargarDetalleRecibo(reciboId: string): Promise<DetalleReci
 // "Recibos sin firmar" on Legajos (RF-22, decision 7)
 // ---------------------------------------------------------------------------
 
-// Distinct employees with at least one pending receipt in a published or
+// Distinct accounts with at least one pending receipt in a published or
 // closed period, any period, deactivated accounts included. Paged by id.
-// Only Empleado owners count (PRD Fase 2 RF-05, decision 1), filtered in
-// the query.
+// Empleado and Admin owners count (CR-8, D4), filtered in the query.
 export async function contarEmpleadosConRecibosSinFirmar(): Promise<number | null> {
   if (!(await sessionWithRole("admin"))) return null;
   const client = await createClient();
@@ -426,7 +432,7 @@ export async function contarEmpleadosConRecibosSinFirmar(): Promise<number | nul
       .select("id, empleado_id, recibo_periodos!inner(estado), profiles!recibos_empleado_id_fkey!inner(role)")
       .eq("estado", "pendiente")
       .in("recibo_periodos.estado", [...PERIODOS_VISIBLES])
-      .eq("profiles.role", "empleado")
+      .in("profiles.role", [...ROLES_CON_RECIBOS])
       .order("id", { ascending: true })
       .range(desde, desde + PAGINA - 1);
     if (error) return null;

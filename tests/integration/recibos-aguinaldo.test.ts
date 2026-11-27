@@ -9,14 +9,15 @@ import {
   nuevaFirma,
   nuevoPeriodo,
   nuevoRecibo,
+  ponerDni,
   RECIBOS_BUCKET,
   rutaRecibo,
   subir,
 } from "./recibos";
 
 // CR-7: the aguinaldo (SAC) receipt, against the local stack. The schema
-// (type column, June/December rule, type immutability, one receipt per
-// employee, period and type), recibo_registrar per type, signing each type
+// (type column, type immutability, one receipt per employee, period and
+// type; CR-8: the June/December rule is gone, every type in every month), recibo_registrar per type, signing each type
 // on its own (evidence, stamped files, counter, Legajos card) and isolation.
 // Invented names only. Append-only rows (evidence, history, overrides) stay,
 // as in the other receipt suites.
@@ -45,6 +46,8 @@ beforeAll(async () => {
   cuentas.push(admin.id, ana.id, beto.id);
   const { error } = await service.from("legajos").update({ nombres: "Ana", apellido: "Prueba Aguinaldo" }).eq("profile_id", ana.id);
   if (error) throw new Error(`legajo setup failed: ${error.message}`);
+  // CR-8: receipts only for accounts with a DNI in the legajo.
+  await ponerDni(service, [ana.id, beto.id]);
 }, 60_000);
 
 afterAll(async () => {
@@ -57,7 +60,7 @@ const como = (user: TestUser) => {
   session.client = user.client;
 };
 
-const insertar = (periodoId: string, empleadoId: string, tipo?: "sueldo" | "aguinaldo") =>
+const insertar = (periodoId: string, empleadoId: string, tipo?: "sueldo" | "vacaciones" | "aguinaldo" | "otro") =>
   service
     .from("recibos")
     .insert({
@@ -78,16 +81,14 @@ describe("schema", () => {
     expect(error).toBeNull();
     expect(data?.tipo).toBe("sueldo");
     const { data: historial } = await service.from("recibo_historial").select("tipo").limit(1);
-    for (const fila of historial ?? []) expect(["sueldo", "aguinaldo"]).toContain(fila.tipo);
+    for (const fila of historial ?? []) expect(["sueldo", "vacaciones", "aguinaldo", "otro"]).toContain(fila.tipo);
   });
 
-  it("an aguinaldo outside June and December is refused, also for the service role", async () => {
+  it("CR-8: an aguinaldo outside June and December is accepted", async () => {
     const p = await nuevoPeriodo(service, admin.id, "publicado", NO_JUNIO_NI_DICIEMBRE);
     const { data, error } = await insertar(p.id, ana.id, "aguinaldo");
-    expect(data).toBeNull();
-    expect(error).toMatchObject({ code: "23514", hint: "aguinaldo_mes_invalido" });
-    const { data: filas } = await service.from("recibos").select("id").eq("periodo_id", p.id);
-    expect(filas).toEqual([]);
+    expect(error).toBeNull();
+    expect(data?.tipo).toBe("aguinaldo");
   });
 
   it.each([6, 12])("month %i: one sueldo and one aguinaldo per employee; not two of the same type", async (mes) => {
@@ -107,11 +108,9 @@ describe("schema", () => {
     const id = await nuevoRecibo(service, p.id, ana.id, admin.id, "sueldo");
     const { error } = await service.from("recibos").update({ tipo: "aguinaldo" }).eq("id", id);
     expect(error).toMatchObject({ code: "55000", hint: "tipo_inmutable" });
-    // Moving an aguinaldo to a month without one is refused as well.
     const aguinaldo = await nuevoRecibo(service, p.id, beto.id, admin.id, "aguinaldo");
-    const otro = await nuevoPeriodo(service, admin.id, "publicado", NO_JUNIO_NI_DICIEMBRE);
-    const movido = await service.from("recibos").update({ periodo_id: otro.id }).eq("id", aguinaldo);
-    expect(movido.error).toMatchObject({ code: "23514", hint: "aguinaldo_mes_invalido" });
+    const cambio = await service.from("recibos").update({ tipo: "otro" }).eq("id", aguinaldo);
+    expect(cambio.error).toMatchObject({ code: "55000", hint: "tipo_inmutable" });
     const { data } = await service.from("recibos").select("id, tipo, periodo_id").in("id", [id, aguinaldo]);
     expect(data?.find((r) => r.id === id)).toEqual({ id, tipo: "sueldo", periodo_id: p.id });
     expect(data?.find((r) => r.id === aguinaldo)).toEqual({ id: aguinaldo, tipo: "aguinaldo", periodo_id: p.id });
@@ -136,7 +135,7 @@ describe("recibo_registrar per type", () => {
       ...(opciones.motivo ? { p_override_motivo: opciones.motivo } : {}),
     });
 
-  it("an aguinaldo in June registers next to the sueldo; in March it is refused before any write", async () => {
+  it("an aguinaldo in June registers next to the sueldo; CR-8: in March too", async () => {
     const junio = await nuevoPeriodo(service, admin.id, "borrador", [6]);
     const sueldo = await registrar(admin.client, junio.id, ana.id, "sueldo");
     const aguinaldo = await registrar(admin.client, junio.id, ana.id, "aguinaldo", { motivo: "sin_dni" });
@@ -150,9 +149,9 @@ describe("recibo_registrar per type", () => {
     expect(overrides).toEqual([{ recibo_id: aguinaldo.data, motivo: "sin_dni" }]);
 
     const marzo = await nuevoPeriodo(service, admin.id, "borrador", [3]);
-    const fuera = await registrar(admin.client, marzo.id, ana.id, "aguinaldo");
-    expect(fuera.error).toMatchObject({ code: "23514", hint: "aguinaldo_mes_invalido" });
-    expect((await service.from("recibos").select("id").eq("periodo_id", marzo.id)).data).toEqual([]);
+    const enMarzo = await registrar(admin.client, marzo.id, ana.id, "aguinaldo");
+    expect(enMarzo.error).toBeNull();
+    expect((await service.from("recibos").select("id, tipo").eq("periodo_id", marzo.id)).data).toEqual([{ id: enMarzo.data, tipo: "aguinaldo" }]);
   });
 
   it("the replacement of a pending and of a signed aguinaldo copies its type into the history; the sueldo is untouched", async () => {

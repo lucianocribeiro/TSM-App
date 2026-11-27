@@ -1,8 +1,8 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { crearDesactivado, type ActorCapturado } from "./actores";
 import { anonClient, createTestUser, deleteTestUsers, serviceClient, type TestUser, type TypedClient } from "./helpers";
-import { despejarRetenidos, firmarRecibo, nuevaFirma, nuevoPeriodo, nuevoRecibo, rutaRecibo } from "./recibos";
+import { despejarRetenidos, firmarRecibo, mesPasadoAleatorio, nuevaFirma, nuevoPeriodo, nuevoRecibo, ponerDni, rutaRecibo } from "./recibos";
 
 // F2-04: the recibos_carga migration. The period functions (create, publish,
 // close, re-open), recibo_registrar (new, replacement, override), the signed
@@ -24,6 +24,9 @@ beforeAll(async () => {
   adminInactivo = await crearDesactivado(service, admin, "carga-fn-admin-inactivo", "admin");
   empleadoInactivo = await crearDesactivado(service, admin, "carga-fn-empleado-inactivo");
   cuentas.push(admin.id, empleado.id, otro.id, adminInactivo.id, empleadoInactivo.id);
+  // CR-8: receipts only for accounts with a DNI (the inactive ones too, so
+  // they are refused for being inactive).
+  await ponerDni(service, [admin.id, empleado.id, otro.id, empleadoInactivo.id]);
 }, 90_000);
 
 afterAll(async () => {
@@ -31,10 +34,12 @@ afterAll(async () => {
   await deleteTestUsers(service, cuentas);
 });
 
-// A month no other test uses, created by the Admin through the function.
+// A month no other test uses, created by the Admin through the function
+// (CR-8: before the current month, which the function allows).
 async function periodoNuevo(): Promise<string> {
   for (let intento = 0; intento < 50; intento++) {
-    const { data, error } = await admin.client.rpc("recibo_periodo_crear", { p_anio: randomInt(2000, 2101), p_mes: randomInt(1, 13) });
+    const { anio, mes } = mesPasadoAleatorio();
+    const { data, error } = await admin.client.rpc("recibo_periodo_crear", { p_anio: anio, p_mes: mes });
     if (data) return data;
     if (error?.hint !== "periodo_existente") throw new Error(`period create failed: ${error?.message}`);
   }
@@ -179,13 +184,16 @@ describe("recibo_registrar", () => {
     expect((await registrar(admin.client, randomUUID(), empleado.id)).error).toMatchObject({ code: "P0002", hint: "periodo_inexistente" });
   });
 
-  it("refuses an Admin, an inactive employee and a nonexistent account as the target", async () => {
+  it("refuses an inactive account and a nonexistent account as the target (CR-8: an active Admin is a valid target)", async () => {
     const p = await nuevoPeriodo(service, admin.id, "borrador");
-    for (const destino of [admin.id, empleadoInactivo.id, randomUUID()]) {
+    for (const destino of [empleadoInactivo.id, adminInactivo.id, randomUUID()]) {
       const resultado = await registrar(admin.client, p.id, destino, { path: rutaRecibo(destino, p.id) });
       expect(resultado.error).toMatchObject({ code: "55000", hint: "empleado_no_elegible" });
     }
     expect((await service.from("recibos").select("id").eq("periodo_id", p.id)).data).toEqual([]);
+    const propio = await registrar(admin.client, p.id, admin.id, { path: rutaRecibo(admin.id, p.id) });
+    expect(propio.error).toBeNull();
+    expect((await service.from("recibos").select("empleado_id").eq("periodo_id", p.id)).data).toEqual([{ empleado_id: admin.id }]);
   });
 
   it("an existing receipt without p_reemplazar is requiere_reemplazo, with whether it is signed", async () => {

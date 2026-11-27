@@ -3,24 +3,30 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import { formatCopy } from "../src/lib/copy/format";
 import { copyMisRecibos } from "../src/lib/copy/mis-recibos";
 import { copyRecibos } from "../src/lib/copy/recibos";
+import { copyTiposRecibo } from "../src/lib/copy/tipos-recibo";
+import type { TipoRecibo } from "../src/lib/recibos/tipo-recibo";
 import { pdfConTexto } from "../tests/pdf-minimo";
 import { adminNuevo, registro } from "./datos";
 import { loginAs } from "./helpers";
-import { mesAleatorio } from "./recibos-datos";
 import { createE2EUser, fillLegajo, localServiceClient } from "./service";
 
-// CR-7: the aguinaldo (SAC) receipt end to end. An Admin creates a June
-// period, uploads the sueldo and the aguinaldo for a test employee and
-// publishes; the employee sees two items, signs each and downloads each
-// (named per type); Estado de firmas shows both with the aguinaldo counts. A
-// month without aguinaldo shows one slot. Invented names and DNIs only;
+// CR-7, as changed by CR-8: the aguinaldo (SAC) receipt is one of four types
+// and is allowed in every month. An Admin uploads Sueldo, Aguinaldo and Otro
+// for a test employee in a month that is neither June nor December and
+// publishes; the employee sees three items in type order, signs and
+// downloads each (named per type); Estado de firmas shows every type with
+// its own counts and Detalle names the type. Invented names and DNIs only;
 // accounts with receipts stay in the local e2e database, as elsewhere.
 
 const tc = copyRecibos;
 const te = copyRecibos.estado;
 const tm = copyMisRecibos;
+const tt = copyTiposRecibo;
 const cuentas = registro();
 test.afterAll(cuentas.limpiar);
+
+// Neither June nor December: CR-8 removed the month rule.
+const MESES = [1, 2, 3, 4, 5, 7, 8, 9, 10, 11];
 
 // The printed spot (CR-6) so no notice interrupts the flow.
 const archivo = (dni: string, linea: string) => ({
@@ -29,14 +35,18 @@ const archivo = (dni: string, linea: string) => ({
   buffer: pdfConTexto(["RECIBO DE HABERES - EMPRESA DE PRUEBA", `DNI ${dni}`, linea, "..............................", "Firma Empleado"]),
 });
 
-async function anioLibre(mes: number): Promise<number> {
+// A draft period, inserted with the service role (any month the test likes).
+async function periodoBorrador(adminId: string): Promise<{ id: string; anio: number; mes: number }> {
   const service = localServiceClient();
   for (let intento = 0; intento < 50; intento++) {
-    const anio = randomInt(2030, 2100);
-    const { data } = await service.from("recibo_periodos").select("id").eq("anio", anio).eq("mes", mes).maybeSingle();
-    if (!data) return anio;
+    const { data } = await service
+      .from("recibo_periodos")
+      .insert({ anio: randomInt(2030, 2100), mes: MESES[randomInt(0, MESES.length)], created_by: adminId })
+      .select("id, anio, mes")
+      .single();
+    if (data) return data;
   }
-  throw new Error("no free year");
+  throw new Error("no free month");
 }
 
 async function sesion(browser: Browser, user: { email: string; password: string }): Promise<Page> {
@@ -46,8 +56,15 @@ async function sesion(browser: Browser, user: { email: string; password: string 
 }
 
 const filaCarga = (page: Page, nombre: string) => page.getByRole("list", { name: tc.tabla.label }).getByRole("listitem", { name: nombre });
-const slot = (page: Page, nombre: string, tipo: "sueldo" | "aguinaldo") => filaCarga(page, nombre).getByRole("group", { name: tc.tipos[tipo] });
+const linea = (page: Page, nombre: string, tipo: TipoRecibo) => filaCarga(page, nombre).locator(`[data-testid="linea-recibo"][data-tipo="${tipo}"]`);
 const filaMia = (page: Page, nombre: string) => page.getByRole("list", { name: tm.lista.label }).getByRole("listitem", { name: nombre, exact: true });
+
+async function agregar(page: Page, nombre: string, dni: string, tipo: TipoRecibo) {
+  const bloque = filaCarga(page, nombre).getByTestId("agregar-recibo");
+  await bloque.getByLabel(tc.fila.tipo).selectOption(tipo);
+  await bloque.getByLabel(formatCopy(tc.fila.zona, { tipo: tt.completo[tipo], nombre }), { exact: true }).setInputFiles(archivo(dni, `Recibo ${tipo}`));
+  await expect(linea(page, nombre, tipo)).toBeVisible();
+}
 
 async function dibujarYGuardar(page: Page) {
   const dialogo = page.getByRole("dialog", { name: tm.dibujo.title });
@@ -64,38 +81,29 @@ async function dibujarYGuardar(page: Page) {
   await expect(dialogo).toHaveCount(0);
 }
 
-test("CR-7: a June period with sueldo and aguinaldo, each signed and downloaded on its own; other months have one slot", async ({ browser }) => {
+test("CR-8: Sueldo, Aguinaldo and Otro in a month that is not June or December, each signed and downloaded on its own", async ({ browser }) => {
   test.setTimeout(180_000);
-  const admin = await sesion(browser, await adminNuevo("aguinaldo-admin", cuentas.add));
-  const user = await createE2EUser("aguinaldo-empleado");
+  const adminUser = await adminNuevo("tipos-admin", cuentas.add);
+  const admin = await sesion(browser, adminUser);
+  const user = await createE2EUser("tipos-empleado");
   cuentas.add(user.id);
-  const nombres = `Aguinaldo ${randomUUID().slice(0, 6)}`;
+  const nombres = `Tipos ${randomUUID().slice(0, 6)}`;
   const dni = String(randomInt(20_000_000, 45_000_000));
   await fillLegajo(user.id, { nombres, apellido: "Prueba", dni });
   const nombre = `${nombres} Prueba`;
   const service = localServiceClient();
 
-  // 1. Admin: a June period, two slots, both uploaded, published.
-  const anio = await anioLibre(6);
-  const etiqueta = `06/${anio}`;
-  await admin.goto("/recibos");
-  await admin.getByRole("button", { name: tc.periodos.nuevo }).click();
-  const nuevo = admin.getByRole("dialog", { name: tc.nuevoPeriodo.title });
-  await nuevo.getByLabel(tc.nuevoPeriodo.mes).selectOption("6");
-  await nuevo.getByLabel(tc.nuevoPeriodo.anio).fill(String(anio));
-  await nuevo.getByRole("button", { name: tc.nuevoPeriodo.crear }).click();
-  await expect(admin).toHaveURL(/\/recibos\?periodo=[0-9a-f-]{36}$/);
-  const periodoId = new URL(admin.url()).searchParams.get("periodo")!;
-
-  await expect(slot(admin, nombre, "sueldo")).toBeVisible();
-  await expect(slot(admin, nombre, "aguinaldo")).toBeVisible();
-  await expect(slot(admin, nombre, "aguinaldo").getByText(tc.estadosFila.sin_recibo, { exact: true })).toBeVisible();
-  await filaCarga(admin, nombre).getByLabel(formatCopy(tc.fila.zona, { nombre }), { exact: true }).setInputFiles(archivo(dni, "Sueldo junio"));
-  await expect(slot(admin, nombre, "sueldo").getByText(tc.fila.cargado)).toBeVisible();
-  await filaCarga(admin, nombre).getByLabel(formatCopy(tc.fila.zonaAguinaldo, { nombre }), { exact: true }).setInputFiles(archivo(dni, "Aguinaldo junio"));
-  await expect(slot(admin, nombre, "aguinaldo").getByText(tc.fila.cargado)).toBeVisible();
-  const { data: cargados } = await service.from("recibos").select("tipo, estado").eq("periodo_id", periodoId).eq("empleado_id", user.id);
-  expect(cargados?.map((r) => r.tipo).sort()).toEqual(["aguinaldo", "sueldo"]);
+  // 1. Admin: three types uploaded through "Agregar recibo", then published.
+  const periodo = await periodoBorrador(adminUser.id);
+  const mm = String(periodo.mes).padStart(2, "0");
+  const etiqueta = `${mm}/${periodo.anio}`;
+  await admin.goto(`/recibos?periodo=${periodo.id}`);
+  await expect(filaCarga(admin, nombre).getByText(tc.estadosFila.sin_recibo, { exact: true })).toBeVisible();
+  for (const tipo of ["sueldo", "aguinaldo", "otro"] as const) await agregar(admin, nombre, dni, tipo);
+  // Only Vacaciones is still free.
+  await expect(filaCarga(admin, nombre).getByTestId("agregar-recibo").getByLabel(tc.fila.tipo).locator("option")).toHaveText([tt.corto.vacaciones]);
+  const { data: cargados } = await service.from("recibos").select("tipo").eq("periodo_id", periodo.id).eq("empleado_id", user.id);
+  expect(cargados?.map((r) => r.tipo).sort()).toEqual(["aguinaldo", "otro", "sueldo"]);
 
   await admin.getByRole("button", { name: tc.acciones.publicar, exact: true }).click();
   await admin
@@ -104,40 +112,33 @@ test("CR-7: a June period with sueldo and aguinaldo, each signed and downloaded 
     .click();
   await expect(admin.getByText(formatCopy(tc.avisos.publicado, { periodo: etiqueta }))).toBeVisible();
 
-  // 2. The employee: two items, sueldo first; each signed and downloaded on its own.
+  // 2. The employee: three items in type order; each signed and downloaded on its own.
   const empleado = await sesion(browser, user);
   await empleado.goto("/mis-recibos");
-  const sueldo = formatCopy(tm.lista.periodo, { periodo: etiqueta });
-  const aguinaldo = formatCopy(tm.lista.periodoAguinaldo, { periodo: etiqueta });
+  const item = (tipo: TipoRecibo) => formatCopy(tm.lista.item, { tipo: tt.completo[tipo], periodo: etiqueta });
   const items = empleado.getByRole("list", { name: tm.lista.label }).getByRole("listitem");
-  await expect(items).toHaveCount(2);
-  await expect(items.nth(0)).toHaveAccessibleName(sueldo);
-  await expect(items.nth(1)).toHaveAccessibleName(aguinaldo);
+  await expect(items).toHaveCount(3);
+  for (const [i, tipo] of (["sueldo", "aguinaldo", "otro"] as const).entries()) await expect(items.nth(i)).toHaveAccessibleName(item(tipo));
 
-  await filaMia(empleado, aguinaldo).getByRole("button", { name: tm.acciones.firmar }).click();
-  await dibujarYGuardar(empleado);
-  await empleado
-    .getByRole("dialog", { name: formatCopy(tm.firmar.titleAguinaldo, { periodo: etiqueta }) })
-    .getByRole("button", { name: tm.firmar.confirmar })
-    .click();
-  await expect(empleado.getByText(formatCopy(tm.firmar.exitoAguinaldo, { periodo: etiqueta }))).toBeVisible();
-  await expect(filaMia(empleado, aguinaldo).getByText(tm.estados.firmado, { exact: true })).toBeVisible();
-  await expect(filaMia(empleado, sueldo).getByRole("button", { name: tm.acciones.descargar })).toHaveCount(0);
+  let primera = true;
+  for (const tipo of ["aguinaldo", "sueldo", "otro"] as const) {
+    await filaMia(empleado, item(tipo)).getByRole("button", { name: tm.acciones.firmar }).click();
+    if (primera) await dibujarYGuardar(empleado);
+    primera = false;
+    const datos = { tipo: tt.completo[tipo], periodo: etiqueta };
+    await empleado.getByRole("dialog", { name: formatCopy(tm.firmar.title, datos) }).getByRole("button", { name: tm.firmar.confirmar }).click();
+    await expect(empleado.getByText(formatCopy(tm.firmar.exito, datos))).toBeVisible();
+    await expect(filaMia(empleado, item(tipo)).getByText(tm.estados.firmado, { exact: true })).toBeVisible();
+  }
 
-  await filaMia(empleado, sueldo).getByRole("button", { name: tm.acciones.firmar }).click();
-  await empleado
-    .getByRole("dialog", { name: formatCopy(tm.firmar.title, { periodo: etiqueta }) })
-    .getByRole("button", { name: tm.firmar.confirmar })
-    .click();
-  await expect(empleado.getByText(formatCopy(tm.firmar.exito, { periodo: etiqueta }))).toBeVisible();
-
-  for (const [item, nombreArchivo] of [
-    [sueldo, `Recibo-06-${anio}.pdf`],
-    [aguinaldo, `Recibo-Aguinaldo-06-${anio}.pdf`],
+  for (const [tipo, nombreArchivo] of [
+    ["sueldo", `Recibo-${mm}-${periodo.anio}.pdf`],
+    ["aguinaldo", `Recibo-Aguinaldo-${mm}-${periodo.anio}.pdf`],
+    ["otro", `Recibo-Otro-${mm}-${periodo.anio}.pdf`],
   ] as const) {
     const [descarga] = await Promise.all([
       empleado.waitForEvent("download"),
-      filaMia(empleado, item).getByRole("button", { name: tm.acciones.descargar }).click(),
+      filaMia(empleado, item(tipo)).getByRole("button", { name: tm.acciones.descargar }).click(),
     ]);
     expect(descarga.suggestedFilename()).toBe(nombreArchivo);
   }
@@ -145,37 +146,27 @@ test("CR-7: a June period with sueldo and aguinaldo, each signed and downloaded 
     .from("recibo_firmas")
     .select("recibo_id, recibos!inner(tipo, periodo_id)")
     .eq("empleado_id", user.id)
-    .eq("recibos.periodo_id", periodoId);
-  expect(evidencias).toHaveLength(2);
+    .eq("recibos.periodo_id", periodo.id);
+  expect(evidencias).toHaveLength(3);
 
-  // 3. Estado de firmas: both types, signed; the aguinaldo counts.
-  await admin.goto(`/recibos/estado?periodo=${periodoId}`);
+  // 3. Estado de firmas: every type signed, one counts line per other type; Detalle names the type.
+  await admin.goto(`/recibos/estado?periodo=${periodo.id}`);
   const fila = admin.getByRole("list", { name: te.tabla.label }).getByRole("listitem", { name: nombre, exact: true });
-  for (const tipo of ["sueldo", "aguinaldo"] as const) {
-    const grupo = fila.getByRole("group", { name: te.tipos[tipo] });
+  await expect(fila.getByTestId("tipo-estado")).toHaveCount(3);
+  for (const tipo of ["sueldo", "aguinaldo", "otro"] as const) {
+    const grupo = fila.getByRole("group", { name: tt.completo[tipo] });
     await expect(grupo).toHaveAttribute("data-estado", "firmado");
     await expect(grupo.getByTestId("firmado-at")).toHaveText(/^Firmado el \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/);
   }
-  await expect(admin.getByTestId("conteo-estado-aguinaldo")).toHaveText(/^Aguinaldo \(SAC\) · Firmados: 1 · Pendientes: 0 · Sin recibo: \d+$/);
-  await expect(admin.getByTestId("conteo-estado")).toHaveText(/^Firmados: 1 · Pendientes: 0 · Sin recibo: \d+$/);
-  // Detalle names the type.
-  await fila.getByRole("link", { name: formatCopy(te.detalleDeAguinaldo, { nombre }) }).click();
-  await expect(admin.getByRole("dialog", { name: formatCopy(te.dialogo.titleAguinaldo, { nombre, periodo: etiqueta }) })).toBeVisible();
+  await expect(admin.getByTestId("conteo-estado")).toHaveText(/^Sueldo · Firmados: 1 · Pendientes: 0 · Sin recibo: \d+$/);
+  const conteos = admin.getByTestId("conteo-estado-tipo");
+  await expect(conteos).toHaveText([
+    formatCopy(te.conteoTipo, { tipo: tt.corto.aguinaldo, firmados: "1", pendientes: "0" }),
+    formatCopy(te.conteoTipo, { tipo: tt.corto.otro, firmados: "1", pendientes: "0" }),
+  ]);
+  await fila.getByRole("link", { name: formatCopy(te.detalleDe, { tipo: tt.completo.aguinaldo, nombre }) }).click();
+  await expect(admin.getByRole("dialog", { name: formatCopy(te.dialogo.title, { tipo: tt.completo.aguinaldo, nombre, periodo: etiqueta }) })).toBeVisible();
 
-  // 4. A month without aguinaldo: one slot, no aguinaldo line.
-  const mes = mesAleatorio();
-  const otroAnio = await anioLibre(mes);
-  const { data: otro } = await service
-    .from("recibo_periodos")
-    .insert({ anio: otroAnio, mes, created_by: (await service.from("recibo_periodos").select("created_by").eq("id", periodoId).single()).data!.created_by })
-    .select("id")
-    .single();
-  await admin.goto(`/recibos?periodo=${otro!.id}`);
-  await expect(filaCarga(admin, nombre)).toBeVisible();
-  await expect(filaCarga(admin, nombre).locator('input[type="file"]')).toHaveCount(1);
-  await expect(filaCarga(admin, nombre).getByRole("group", { name: tc.tipos.aguinaldo })).toHaveCount(0);
-  await admin.goto(`/recibos/estado?periodo=${otro!.id}`);
-  await expect(admin.getByTestId("conteo-estado")).toBeVisible();
-  await expect(admin.getByTestId("conteo-estado-aguinaldo")).toHaveCount(0);
-  await service.from("recibo_periodos").delete().eq("id", otro!.id);
+  await empleado.context().close();
+  await admin.context().close();
 });

@@ -906,6 +906,58 @@ export type Database = {
           },
         ]
       }
+      recibo_quitados: {
+        Row: {
+          empleado_id: string
+          estado_al_quitar: Database["public"]["Enums"]["recibo_quitado_estado"]
+          id: string
+          periodo_id: string
+          quitado_en: string
+          quitado_por: string
+          tipo: Database["public"]["Enums"]["recibo_tipo"]
+        }
+        Insert: {
+          empleado_id: string
+          estado_al_quitar: Database["public"]["Enums"]["recibo_quitado_estado"]
+          id?: string
+          periodo_id: string
+          quitado_en?: string
+          quitado_por: string
+          tipo: Database["public"]["Enums"]["recibo_tipo"]
+        }
+        Update: {
+          empleado_id?: string
+          estado_al_quitar?: Database["public"]["Enums"]["recibo_quitado_estado"]
+          id?: string
+          periodo_id?: string
+          quitado_en?: string
+          quitado_por?: string
+          tipo?: Database["public"]["Enums"]["recibo_tipo"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recibo_quitados_empleado_id_fkey"
+            columns: ["empleado_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recibo_quitados_periodo_id_fkey"
+            columns: ["periodo_id"]
+            isOneToOne: false
+            referencedRelation: "recibo_periodos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recibo_quitados_quitado_por_fkey"
+            columns: ["quitado_por"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       recibos: {
         Row: {
           archivo_bytes: number
@@ -1183,6 +1235,7 @@ export type Database = {
         Args: { p_periodo_id: string }
         Returns: undefined
       }
+      recibo_quitar: { Args: { p_recibo_id: string }; Returns: string[] }
       recibo_registrar: {
         Args: {
           p_archivo_bytes: number
@@ -1267,7 +1320,8 @@ export type Database = {
       recibo_override_motivo: "dni_no_encontrado" | "no_verificable" | "sin_dni"
       recibo_periodo_accion: "creado" | "publicado" | "cerrado" | "reabierto"
       recibo_periodo_estado: "borrador" | "publicado" | "cerrado"
-      recibo_tipo: "sueldo" | "aguinaldo"
+      recibo_quitado_estado: "borrador" | "publicado_pendiente"
+      recibo_tipo: "sueldo" | "vacaciones" | "aguinaldo" | "otro"
       solicitud_estado: "pendiente" | "aprobada" | "rechazada" | "cancelada"
     }
     CompositeTypes: {
@@ -1445,7 +1499,8 @@ export const Constants = {
       ],
       recibo_periodo_accion: ["creado", "publicado", "cerrado", "reabierto"],
       recibo_periodo_estado: ["borrador", "publicado", "cerrado"],
-      recibo_tipo: ["sueldo", "aguinaldo"],
+      recibo_quitado_estado: ["borrador", "publicado_pendiente"],
+      recibo_tipo: ["sueldo", "vacaciones", "aguinaldo", "otro"],
       solicitud_estado: ["pendiente", "aprobada", "rechazada", "cancelada"],
     },
   },
