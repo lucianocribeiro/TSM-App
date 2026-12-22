@@ -95,7 +95,11 @@ test("an Admin sets a Puesto's Sucursal por defecto; picking that Puesto prefill
   expect((await laboral(emp.legajoId)).puesto_id).toBe(puesto!.id);
 
   // Opening the form again keeps Pacheco: the prefill happens only when the
-  // Admin picks the Puesto.
+  // Admin picks the Puesto. The form takes its values once, when it opens,
+  // from the page's server data, so it is reopened only after the read view
+  // shows the saved Sucursal (the revalidated data has arrived); opened
+  // earlier, it would start from the data loaded before the save.
+  await expect(grupoE(page).locator('[data-campo="sucursal"] dd')).toHaveText("Pacheco");
   await grupoE(page).getByRole("button", { name: ml.editar }).click();
   await expect(select(page, "sucursal", true)).toHaveValue(pacheco);
 });
