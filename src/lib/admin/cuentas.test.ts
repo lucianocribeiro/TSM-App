@@ -24,6 +24,10 @@ describe("cuentaErrorMessage", () => {
     );
   });
 
+  it("TSM-F3-03: an account with leaves has its own message", () => {
+    expect(cuentaErrorMessage({ code: "55000", hint: "cuenta_con_licencias" })).toBe("Esta cuenta tiene licencias y no se puede purgar.");
+  });
+
   it("a raw foreign-key error from a receipt table is still the receipts message; anything else falls back", () => {
     expect(cuentaErrorMessage({ code: "23503", message: 'update or delete on table "profiles" violates foreign key constraint on table "recibos"' })).toBe(
       e.tieneRecibos,

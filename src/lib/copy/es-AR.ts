@@ -583,6 +583,8 @@ export type Copy = {
       tieneRecibos: string;
       // TSM-CR10-FIX-01: named in the receipts history (exclusions, removed receipts).
       historialRecibos: string;
+      // F3-03: named in licencias, their proofs or their history.
+      tieneLicencias: string;
       accionFallo: string;
     };
   };
@@ -1375,6 +1377,7 @@ export const copy = {
       tieneRecibos:
         "No se puede purgar la cuenta porque tiene recibos de sueldo cargados. Desactivala en su lugar.",
       historialRecibos: "Esta cuenta tiene historial en Recibos y no se puede purgar.",
+      tieneLicencias: "Esta cuenta tiene licencias y no se puede purgar.",
       accionFallo: "No pudimos completar la acción. Intentá de nuevo.",
     },
   },

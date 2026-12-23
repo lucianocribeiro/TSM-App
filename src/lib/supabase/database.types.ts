@@ -597,6 +597,150 @@ export type Database = {
           },
         ]
       }
+      licencia_comprobantes: {
+        Row: {
+          archivo_path: string
+          id: string
+          licencia_id: string
+          subido_en: string
+          subido_por: string
+        }
+        Insert: {
+          archivo_path: string
+          id?: string
+          licencia_id: string
+          subido_en?: string
+          subido_por: string
+        }
+        Update: {
+          archivo_path?: string
+          id?: string
+          licencia_id?: string
+          subido_en?: string
+          subido_por?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "licencia_comprobantes_licencia_id_fkey"
+            columns: ["licencia_id"]
+            isOneToOne: false
+            referencedRelation: "licencias"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "licencia_comprobantes_subido_por_fkey"
+            columns: ["subido_por"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      licencia_historial: {
+        Row: {
+          actor_id: string
+          comentario: string | null
+          creado_en: string
+          estado_anterior:
+            | Database["public"]["Enums"]["licencia_estado"]
+            | null
+          estado_nuevo: Database["public"]["Enums"]["licencia_estado"]
+          id: string
+          licencia_id: string
+        }
+        Insert: {
+          actor_id: string
+          comentario?: string | null
+          creado_en?: string
+          estado_anterior?:
+            | Database["public"]["Enums"]["licencia_estado"]
+            | null
+          estado_nuevo: Database["public"]["Enums"]["licencia_estado"]
+          id?: string
+          licencia_id: string
+        }
+        Update: {
+          actor_id?: string
+          comentario?: string | null
+          creado_en?: string
+          estado_anterior?:
+            | Database["public"]["Enums"]["licencia_estado"]
+            | null
+          estado_nuevo?: Database["public"]["Enums"]["licencia_estado"]
+          id?: string
+          licencia_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "licencia_historial_actor_id_fkey"
+            columns: ["actor_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "licencia_historial_licencia_id_fkey"
+            columns: ["licencia_id"]
+            isOneToOne: false
+            referencedRelation: "licencias"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      licencias: {
+        Row: {
+          actualizada_en: string
+          cargada_por_admin_id: string | null
+          creada_en: string
+          desde: string
+          empleado_id: string
+          estado: Database["public"]["Enums"]["licencia_estado"]
+          hasta: string
+          id: string
+          nota: string | null
+          tipo: Database["public"]["Enums"]["licencia_tipo"]
+        }
+        Insert: {
+          actualizada_en?: string
+          cargada_por_admin_id?: string | null
+          creada_en?: string
+          desde: string
+          empleado_id: string
+          estado?: Database["public"]["Enums"]["licencia_estado"]
+          hasta: string
+          id?: string
+          nota?: string | null
+          tipo: Database["public"]["Enums"]["licencia_tipo"]
+        }
+        Update: {
+          actualizada_en?: string
+          cargada_por_admin_id?: string | null
+          creada_en?: string
+          desde?: string
+          empleado_id?: string
+          estado?: Database["public"]["Enums"]["licencia_estado"]
+          hasta?: string
+          id?: string
+          nota?: string | null
+          tipo?: Database["public"]["Enums"]["licencia_tipo"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "licencias_cargada_por_admin_id_fkey"
+            columns: ["cargada_por_admin_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "licencias_empleado_id_fkey"
+            columns: ["empleado_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       notificaciones: {
         Row: {
           creada_en: string
@@ -1284,9 +1428,79 @@ export type Database = {
       is_admin: { Args: never; Returns: boolean }
       is_valid_hijos_json: { Args: { valor: string }; Returns: boolean }
       is_valid_legajo_doc_path: { Args: { path: string }; Returns: boolean }
+      is_valid_licencia_path: { Args: { path: string }; Returns: boolean }
       is_valid_solicitud_valor: {
         Args: { campo: string; valor: string }
         Returns: boolean
+      }
+      licencia_aprobar: { Args: { p_licencia: string }; Returns: undefined }
+      licencia_bloquear: { Args: { p_empleado: string }; Returns: undefined }
+      licencia_cambiar_estado: {
+        Args: {
+          p_anterior: Database["public"]["Enums"]["licencia_estado"]
+          p_comentario: string
+          p_licencia: string
+          p_nuevo: Database["public"]["Enums"]["licencia_estado"]
+        }
+        Returns: undefined
+      }
+      licencia_cancelar: { Args: { p_licencia: string }; Returns: undefined }
+      licencia_cargar_admin: {
+        Args: {
+          p_desde: string
+          p_empleado: string
+          p_hasta: string
+          p_nota: string
+          p_tipo: Database["public"]["Enums"]["licencia_tipo"]
+        }
+        Returns: string
+      }
+      licencia_crear: {
+        Args: {
+          p_admin: string
+          p_desde: string
+          p_empleado: string
+          p_estado: Database["public"]["Enums"]["licencia_estado"]
+          p_hasta: string
+          p_nota: string
+          p_tipo: Database["public"]["Enums"]["licencia_tipo"]
+        }
+        Returns: string
+      }
+      licencia_decidir: {
+        Args: {
+          p_comentario: string
+          p_desde_estados: Database["public"]["Enums"]["licencia_estado"][]
+          p_licencia: string
+          p_notificacion: Database["public"]["Enums"]["notificacion_tipo"]
+          p_nuevo: Database["public"]["Enums"]["licencia_estado"]
+        }
+        Returns: undefined
+      }
+      licencia_notificar_admins: {
+        Args: { p_empleado: string; p_licencia: string }
+        Returns: undefined
+      }
+      licencia_pedir: {
+        Args: {
+          p_desde: string
+          p_hasta: string
+          p_nota: string
+          p_tipo: Database["public"]["Enums"]["licencia_tipo"]
+        }
+        Returns: string
+      }
+      licencia_pedir_comprobante: {
+        Args: { p_licencia: string; p_motivo: string }
+        Returns: undefined
+      }
+      licencia_rechazar: {
+        Args: { p_licencia: string; p_motivo: string }
+        Returns: undefined
+      }
+      licencia_registrar_comprobante: {
+        Args: { p_archivo_path: string; p_licencia: string }
+        Returns: string
       }
       marcar_password_temporal: {
         Args: { p_profile_id: string }
@@ -1437,6 +1651,19 @@ export type Database = {
         | "viudo"
         | "union_convivencial"
       estado_laboral: "activo" | "en_prueba"
+      licencia_estado:
+        | "pendiente"
+        | "comprobante_pedido"
+        | "aprobada"
+        | "rechazada"
+        | "cancelada"
+      licencia_tipo:
+        | "vacaciones"
+        | "salud"
+        | "examen"
+        | "matrimonio"
+        | "maternidad_paternidad"
+        | "fallecimiento_familiar"
       notificacion_tipo:
         | "licencia_pendiente"
         | "licencia_aprobada"
@@ -1619,6 +1846,21 @@ export const Constants = {
         "union_convivencial",
       ],
       estado_laboral: ["activo", "en_prueba"],
+      licencia_estado: [
+        "pendiente",
+        "comprobante_pedido",
+        "aprobada",
+        "rechazada",
+        "cancelada",
+      ],
+      licencia_tipo: [
+        "vacaciones",
+        "salud",
+        "examen",
+        "matrimonio",
+        "maternidad_paternidad",
+        "fallecimiento_familiar",
+      ],
       notificacion_tipo: [
         "licencia_pendiente",
         "licencia_aprobada",

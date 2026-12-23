@@ -83,6 +83,9 @@ export function cuentaErrorMessage(error: DbError): string {
     // TSM-CR10-FIX-01: exclusions, their log or removed receipts name it.
     case "cuenta_con_historial_recibos":
       return errors.historialRecibos;
+    // F3-03: its own leaves, or ones it entered, attached a proof to or decided.
+    case "cuenta_con_licencias":
+      return errors.tieneLicencias;
   }
   // Receipts (F2-02): every foreign key from the receipt tables to profiles
   // is ON DELETE RESTRICT, so purging an account with a receipt, signature or
