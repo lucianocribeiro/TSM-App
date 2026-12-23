@@ -135,6 +135,38 @@ describe("notifications bell", () => {
     expect(await campanaDe()).toEqual({ conCampana: true, notificaciones: null });
   });
 
+  it("a failed notifications read, returned or thrown, does not stop the page or hide an Admin's approvals", async () => {
+    state.user = user(activa, "admin");
+    state.contarPendientes.mockImplementation(async () => 3);
+    const fallas = [
+      async () => null,
+      async () => {
+        throw new Error("network");
+      },
+    ];
+    for (const falla of fallas) {
+      state.notificaciones.mockImplementationOnce(falla);
+      const { props } = (await render()) as { props: Record<string, unknown> };
+      expect(props).toMatchObject({ conCampana: true, notificaciones: null, pendientes: 3 });
+      expect(props.navItems).toContainEqual(expect.objectContaining({ href: "/aprobaciones" }));
+    }
+  });
+
+  it("does not wait for the approvals or the receipts to read the notifications (AUD-F3-02-01)", async () => {
+    state.user = user(activa, "admin");
+    let soltar = () => {};
+    const espera = new Promise<void>((listo) => (soltar = listo));
+    state.contarPendientes.mockImplementationOnce(() => espera.then(() => 3));
+    state.excluida.mockImplementationOnce(() => espera.then(() => false));
+    const pagina = render();
+    try {
+      await vi.waitFor(() => expect(state.notificaciones).toHaveBeenCalledTimes(1));
+    } finally {
+      soltar();
+    }
+    await expect(pagina).resolves.toBeTruthy();
+  });
+
   it("shows no bell and reads nothing during the forced password change", async () => {
     state.user = user({ estadoCuenta: "activa", debeCambiarPassword: true });
     state.pathname = "/cambiar-password";
