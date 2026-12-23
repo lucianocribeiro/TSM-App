@@ -641,9 +641,7 @@ export type Database = {
           actor_id: string
           comentario: string | null
           creado_en: string
-          estado_anterior:
-            | Database["public"]["Enums"]["licencia_estado"]
-            | null
+          estado_anterior: Database["public"]["Enums"]["licencia_estado"] | null
           estado_nuevo: Database["public"]["Enums"]["licencia_estado"]
           id: string
           licencia_id: string
