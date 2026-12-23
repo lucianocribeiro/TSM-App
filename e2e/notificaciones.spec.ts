@@ -93,8 +93,9 @@ test("an Empleado: the count, the list newest first, and a click marks one read 
   // Nothing of the Admin's.
   await expect(page.getByTestId("campana-aprobaciones")).toHaveCount(0);
 
+  // Seeded with no leave: its page is the list (F3-04).
   await items(page).nth(0).click();
-  await expect(page).toHaveURL(/\/mi-legajo$/);
+  await expect(page).toHaveURL(/\/mis-licencias$/);
   await expect(panel(page)).toHaveCount(0);
   await expect(conteo(page)).toHaveText("1");
   await expect(campana(page)).toHaveAccessibleName(nombre(1));

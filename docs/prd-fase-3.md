@@ -1,14 +1,14 @@
-# PRD Fase 3 v0.3 — Licencias, comunicados y cierre de producción
+# PRD Fase 3 v0.4 — Licencias, comunicados y cierre de producción
 
 | Field | Value |
 |---|---|
 | Project | APP - TSM — Portal "Mi TSM" (Tecno San Martín) |
 | Phase | Fase 3 |
-| Status | Draft (v0.3), created by `TSM-F3-02`, pieces described by `TSM-F3-02-FIX-01`, licencias in detail by `TSM-F3-03` |
-| Sources | Prompts `TSM-F3-02` (Luciano's decisions for the phase), `TSM-F3-02-FIX-01` (the pieces) and `TSM-F3-03` (licencias), PRD Fase 2 v1.5, Constitution v0.20 |
+| Status | Draft (v0.4), created by `TSM-F3-02`, pieces described by `TSM-F3-02-FIX-01`, licencias in detail by `TSM-F3-03`, Mis licencias by `TSM-F3-04` |
+| Sources | Prompts `TSM-F3-02` (Luciano's decisions for the phase), `TSM-F3-02-FIX-01` (the pieces) `TSM-F3-03` (licencias) and `TSM-F3-04` (Mis licencias), PRD Fase 2 v1.5, Constitution v0.20 |
 | Date | 23/12/2026 |
 
-Change log: v0.3 — F3-03 in detail (§3.3 to §3.7): states and transitions, who can do what, notes and reasons, proofs, overlap, notifications and purge; Luciano's decisions on cancelling with a proof requested, the optional note and the mandatory reason; what F3-04 and F3-05 must keep (TSM-F3-03). v0.2 — the pieces F3-03 to F3-09 and F3-12 to F3-14 described (§2), no decision changed (TSM-F3-02-FIX-01). v0.1 — first draft: objective, pieces, Luciano's decisions on licencias, aprobación, comunicados, retención and notificaciones; the notifications infrastructure in detail (F3-02).
+Change log: v0.4 — F3-04 in detail (§3.8): screens, upload flow, messages, sweep and the policies for unregistered files; the destinations of the owner's leave notifications (TSM-F3-04). v0.3 — F3-03 in detail (§3.3 to §3.7): states and transitions, who can do what, notes and reasons, proofs, overlap, notifications and purge; Luciano's decisions on cancelling with a proof requested, the optional note and the mandatory reason; what F3-04 and F3-05 must keep (TSM-F3-03). v0.2 — the pieces F3-03 to F3-09 and F3-12 to F3-14 described (§2), no decision changed (TSM-F3-02-FIX-01). v0.1 — first draft: objective, pieces, Luciano's decisions on licencias, aprobación, comunicados, retención and notificaciones; the notifications infrastructure in detail (F3-02).
 
 ---
 
@@ -26,8 +26,8 @@ In-app notifications (F3-02) serve the first two.
 |---|---|---|
 | F3-01 | Email | **Out of the phase** (Luciano, 24/11/2026). No email of any kind in Fase 3 |
 | F3-02 | In-app notifications: table, functions, bell for every active account (§5). F3-03 creates the first ones | Done |
-| F3-03 | **Esquema de licencias:** leave types, requests, states (pendiente, comprobante pedido, aprobado, rechazado, cancelado), private bucket for the proofs, functions to ask, cancel, attach a proof, approve, reject, ask for a proof and enter a leave as Admin, and the notifications they create. Typed refusal in `purgar_cuenta` for the new tables (§3.3 to §3.7) | This piece |
-| F3-04 | **Empleado:** ask for a leave with an optional proof, attach it later while pending, cancel while pending, and their own history («Mis licencias») | To build |
+| F3-03 | **Esquema de licencias:** leave types, requests, states (pendiente, comprobante pedido, aprobado, rechazado, cancelado), private bucket for the proofs, functions to ask, cancel, attach a proof, approve, reject, ask for a proof and enter a leave as Admin, and the notifications they create. Typed refusal in `purgar_cuenta` for the new tables (§3.3 to §3.7) | Done |
+| F3-04 | **Empleado:** ask for a leave with an optional proof, attach it later while pending, cancel while pending, and their own history («Mis licencias») (§3.8) | This piece |
 | F3-05 | **Admin:** leave requests in the Aprobaciones inbox with a filter by type; approve, reject or ask for a proof; enter a leave on behalf of an employee (approved at once); notification to the employee. Updates the destinations of the leave notifications and reviews how the badge updates on navigation | To build |
 | F3-06 | **Calendario de ausencias:** monthly view of the approved leaves with filters, and the «En licencia» card in Legajos. Who sees it is confirmed in this piece | To build |
 | F3-07 | **Esquema de comunicados:** announcements, audience (every active account or specific accounts), attachments, a read record per account and the `comunicado_nuevo` notification | To build |
@@ -90,8 +90,8 @@ Every change goes through a database function. Each creation and each change of 
 
 ### 3.6 Proofs (comprobantes)
 - Up to 5 per leave (`limite_comprobantes`), PDF, JPG or PNG, up to 10 MB each, in the private bucket `licencias`: `<empleado_id>/<licencia_id>/<uuid>.<ext>`.
-- Order: the leave exists, the file is uploaded with the caller's own session, then it is registered. The database refuses to register a file that is not stored (`archivo_inexistente`), for the owner and for an Admin, and nothing changes: a request for a proof is only answered with a real file. Until it is registered, its owner cannot read it.
-- A proof is never overwritten or deleted. Files are read through 5-minute signed URLs.
+- Order: the leave exists, the file is uploaded with the caller's own session, then it is registered. The database refuses to register a file that is not stored (`archivo_inexistente`), for the owner and for an Admin, and nothing changes: a request for a proof is only answered with a real file. Until it is registered, only who uploaded it (and an Admin) reads it.
+- A registered proof is never overwritten or deleted. Files are read through 5-minute signed URLs.
 
 ### 3.7 Who can do what
 - An Admin does not decide on, or enter, their own leave (`licencia_propia`).
@@ -99,7 +99,18 @@ Every change goes through a database function. Each creation and each change of 
 
 **For F3-04 and F3-05:**
 - An Admin reads every leave under RLS, so **every read of the employee's side filters by `empleado_id = caller` too**. Otherwise an Admin would see everyone's in «Mis licencias».
-- F3-04 adds the sweep of orphan files of the `licencias` bucket, with the upload from the app. The bucket has no DELETE policy and the owner cannot read an unregistered file, so the sweep cannot run with the owner's session, as the legajo one does: F3-04 defines how it runs.
+- An unregistered file an Admin uploaded to someone else's leave is only removable by that Admin. F3-05 sweeps those when it adds the Admin's upload.
+
+### 3.8 Mis licencias (F3-04)
+
+For every active account, Admins included, on its own leaves. Menu entry «Licencias», after Mis Recibos (or in its place, for an account excluded from payslips).
+
+- **List (`/mis-licencias`).** The caller's leaves, latest first by start date: type, dates, calendar days (both ends count), number of proofs and state, each state with its own mark. A leave with a proof requested is also announced at the top, with the Admin's reason. Empty: «Todavía no pediste ninguna licencia.».
+- **Request.** Type, dates, optional note (500 characters, with a counter) and up to 5 optional files. The browser and the server check the same rules. The leave is created first; then each file is uploaded and registered. If some file fails, the leave stays and the screen says so: «La licencia se pidió, pero no pudimos subir N comprobantes. Podés adjuntarlos desde el detalle.».
+- **Detail (`/mis-licencias/[id]`).** Dates, days, state, note, «Cargada por RR.HH.» when an Admin entered it (never who), the history with each reason, and the proofs as «Comprobante 1», «Comprobante 2»…, opened in a new tab with a 5-minute link. While `pendiente` or `comprobante_pedido`: attach a proof (up to 5) and cancel, with a confirmation. Otherwise read only. Someone else's leave gets the same 404 as an unknown one, for an Admin too.
+- **Upload.** The flow of the legajo documents: the server gives a path, the browser sends the file straight to Storage with the user's session, and the server checks the stored type and size and registers it. A failed registration removes the file.
+- **Refusals.** Each hint of §3.3 to §3.7 has its message; `licencia_superpuesta`: «Ya tenés una licencia pendiente o aprobada en esas fechas.».
+- **Sweep.** Opening the list or a detail removes the caller's own uploads in their folder that were never registered and are older than 15 minutes, with their own session. It needs two storage policies: who uploaded a file reads it and deletes it while no proof references it.
 
 ## 4. Comunicados internos (Luciano's decisions)
 
@@ -116,12 +127,12 @@ In the app only. The rules are in Constitution §12.
 | Type | Recipient | When (later pieces) | Leads to, for now |
 |---|---|---|---|
 | `licencia_pendiente` | Admins | A new request, or a proof was attached | Aprobaciones |
-| `licencia_aprobada` | Who asked | The request was approved | Mi Legajo (start page) |
-| `licencia_rechazada` | Who asked | The request was rejected | Mi Legajo (start page) |
-| `licencia_comprobante_pedido` | Who asked | An Admin asked for a proof | Mi Legajo (start page) |
+| `licencia_aprobada` | Who asked | The request was approved | The leave in Mis licencias |
+| `licencia_rechazada` | Who asked | The request was rejected | The leave in Mis licencias |
+| `licencia_comprobante_pedido` | Who asked | An Admin asked for a proof | The leave in Mis licencias |
 | `comunicado_nuevo` | The announcement's recipients | It was published | Mi Legajo (start page) |
 
-**F3-04, F3-05 and F3-08 update these destinations** (`DESTINOS` in `src/lib/notificaciones/tipos.ts`) when their pages exist. `entidad_id` has no foreign key: it points to a leave or to an announcement (F3-07).
+**F3-04 set the ones of the leave's owner; F3-05 and F3-08 update the other two** (`destinoDe` in `src/lib/notificaciones/tipos.ts`) when their pages exist. `entidad_id` has no foreign key: it points to a leave or to an announcement (F3-07).
 
 ## 6. Retención (F3-12, Luciano's decision)
 

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { copy } from "@/lib/copy/es-AR";
+import { copyLicencias } from "@/lib/copy/licencias";
 import { copyMisRecibos } from "@/lib/copy/mis-recibos";
 import { copyNotificaciones } from "@/lib/copy/notificaciones";
 import { copyRecibos } from "@/lib/copy/recibos";
@@ -103,6 +104,7 @@ const usuarios = await import("@/app/(app)/usuarios/actions");
 const recibos = await import("@/app/(app)/recibos/actions");
 const estadoFirmas = await import("@/app/(app)/recibos/estado/actions");
 const misRecibos = await import("@/app/(app)/mis-recibos/actions");
+const misLicencias = await import("@/app/(app)/mis-licencias/actions");
 const inclusion = await import("@/app/(app)/configuracion/recibos/actions");
 const notificaciones = await import("@/lib/notificaciones/actions");
 const auth = await import("./actions");
@@ -188,6 +190,10 @@ const raiz = (input: Record<string, unknown>) => [
 const subida = { tipo: "dni_frente", fileName: "dni.pdf", mimeType: "application/pdf", sizeBytes: 120 };
 const pathDe = (profileId: string) => `${profileId}/dni_frente/${FILE_ID}.pdf`;
 const reciboPath = `${EMPLEADO}/${ID}/${FILE_ID}.pdf`;
+const ML = "app/(app)/mis-licencias/actions.ts#";
+const pedido = { tipo: "salud", desde: "2027-01-04", hasta: "2027-01-05", nota: "" };
+const subidaLicencia = { licenciaId: ID, fileName: "a.pdf", mimeType: "application/pdf", sizeBytes: 120 };
+const licenciaPath = `${EMPLEADO}/${ID}/${FILE_ID}.pdf`;
 const firmaPath = `${EMPLEADO}/1-${FILE_ID}.png`;
 const filtros = { busqueda: "", estadoLaboral: "", areaId: "", sucursalId: "", tareaId: "", mostrarBajas: false };
 const exportacion = (extraFiltros = {}, extraSeleccion = {}) => ({
@@ -442,6 +448,14 @@ const CASOS: Caso[] = [
   caso("app/(app)/mis-recibos/actions.ts#obtenerUrlMiFirma", "empleado", misRecibos.obtenerUrlMiFirma, {}, [{ extra: 1 }, { empleadoId: ID }, { version: 0 }], e.misAccion),
   caso("app/(app)/mis-recibos/actions.ts#firmarRecibo", "empleado", misRecibos.firmarRecibo, { reciboId: ID }, [...raiz({ reciboId: ID }), { reciboId: ID, firmadoAt: "2026-01-01T00:00:00Z" }], e.misFirmar),
 
+  // Mis licencias (F3-04)
+  caso(`${ML}pedirLicencia`, "empleado", misLicencias.pedirLicencia, pedido, [...raiz(pedido), { ...pedido, empleado_id: ID }, { ...pedido, estado: "aprobada" }], copyLicencias.errors.pedirFallo),
+  caso(`${ML}prepararComprobanteLicencia`, "empleado", misLicencias.prepararComprobanteLicencia, subidaLicencia, [...raiz(subidaLicencia), { ...subidaLicencia, path: licenciaPath }], copyLicencias.errors.subirFallo),
+  caso(`${ML}registrarComprobanteLicencia`, "empleado", misLicencias.registrarComprobanteLicencia, { licenciaId: ID, path: licenciaPath }, raiz({ licenciaId: ID, path: licenciaPath }), copyLicencias.errors.subirFallo),
+  caso(`${ML}descartarComprobanteLicencia`, "empleado", misLicencias.descartarComprobanteLicencia, { path: licenciaPath }, raiz({ path: licenciaPath }), copyLicencias.errors.subirFallo),
+  caso(`${ML}cancelarLicencia`, "empleado", misLicencias.cancelarLicencia, { licenciaId: ID }, [...raiz({ licenciaId: ID }), { licenciaId: ID, motivo: "x" }], copyLicencias.errors.cancelarFallo),
+  caso(`${ML}verComprobanteLicencia`, "empleado", misLicencias.verComprobanteLicencia, { comprobanteId: ID }, [...raiz({ comprobanteId: ID }), { comprobanteId: ID, path: licenciaPath }], copyLicencias.errors.verFallo),
+
   // The bell (F3-02)
   caso("lib/notificaciones/actions.ts#marcarNotificacionLeida", "empleado", notificaciones.marcarNotificacionLeida, { id: ID }, [...raiz({ id: ID }), { id: ID, leida_en: "2026-01-01T00:00:00Z" }], e.notificaciones),
   caso("lib/notificaciones/actions.ts#marcarTodasNotificacionesLeidas", "empleado", notificaciones.marcarTodasNotificacionesLeidas, {}, [...raiz({}), { destinatario_id: ID }], e.notificaciones),
@@ -494,7 +508,7 @@ describe("strict inputs", () => {
     const claves = [...CASOS.map((c) => c.clave), ...EXENTAS].sort();
     expect(new Set(claves).size).toBe(claves.length);
     expect(claves).toEqual(inventario);
-    expect(inventario).toHaveLength(59);
+    expect(inventario).toHaveLength(65);
   });
 
   describe.each(CASOS.map((c) => [c.clave, c] as const))("%s", (_clave, c) => {

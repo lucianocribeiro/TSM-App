@@ -76,7 +76,7 @@ test.describe("session and menu", () => {
       page.getByRole("heading", { level: 1, name: copy.miLegajo.title }),
     ).toBeVisible();
 
-    await expectNavLinks(page, [copy.nav.miLegajo, copy.nav.misRecibos]);
+    await expectNavLinks(page, [copy.nav.miLegajo, copy.nav.misRecibos, copy.nav.misLicencias]);
     const links = mainNav(page).getByRole("link");
     await expect(links.first()).toHaveAttribute("aria-current", "page");
     await expect(page.getByText(copy.auth.roles.empleado, { exact: true })).toBeVisible();
@@ -92,7 +92,7 @@ test.describe("session and menu", () => {
   test("admin sees Mi Legajo, Mis Recibos, Legajos, Aprobaciones, Recibos, Usuarios and Configuración", async ({ page }) => {
     await loginAs(page, ADMIN);
 
-    await expectNavLinks(page, [copy.nav.miLegajo, copy.nav.misRecibos, copy.nav.legajos, copy.nav.aprobaciones, copy.nav.recibos, copy.nav.usuarios, copy.nav.configuracion]);
+    await expectNavLinks(page, [copy.nav.miLegajo, copy.nav.misRecibos, copy.nav.misLicencias, copy.nav.legajos, copy.nav.aprobaciones, copy.nav.recibos, copy.nav.usuarios, copy.nav.configuracion]);
     const links = mainNav(page).getByRole("link");
     await expect(page.getByText(copy.auth.roles.admin, { exact: true })).toBeVisible();
     await page.screenshot({ path: `${SCREENSHOT_DIR}/shell-admin-light.png`, fullPage: true });
@@ -117,7 +117,7 @@ test.describe("session and menu", () => {
     await expect(nav).toBeHidden();
     await page.getByRole("button", { name: copy.common.openMenu }).click();
     await expect(nav).toBeVisible();
-    await expect(nav.getByRole("link")).toHaveCount(7);
+    await expect(nav.getByRole("link")).toHaveCount(8);
     await page.screenshot({ path: `${SCREENSHOT_DIR}/shell-admin-mobile-menu.png` });
 
     await setThemeCookie(page, "dark");

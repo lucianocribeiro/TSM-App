@@ -9,7 +9,7 @@ import { etiquetaCampana, textoCampana } from "@/lib/aprobaciones/campana";
 import { copyNotificaciones } from "@/lib/copy/notificaciones";
 import { formatearFechaHora } from "@/lib/format/fecha";
 import { marcarNotificacionLeida, marcarTodasNotificacionesLeidas } from "./actions";
-import { DESTINOS, type Notificacion, type NotificacionesPropias } from "./tipos";
+import { destinoDe, type Notificacion, type NotificacionesPropias } from "./tipos";
 import { etiquetaNotificaciones, fechaRelativa } from "./vista";
 
 const t = copyNotificaciones;
@@ -84,7 +84,7 @@ export function Campana({ notificaciones, pendientes, onAbrir }: CampanaProps) {
     if (!notificacion.leida) await marcarNotificacionLeida({ id: notificacion.id }).catch(() => undefined);
     if (otraPestana) return;
     cerrar();
-    router.push(DESTINOS[notificacion.tipo]);
+    router.push(destinoDe(notificacion));
   }
 
   async function marcarTodas() {
@@ -160,7 +160,7 @@ export function Campana({ notificaciones, pendientes, onAbrir }: CampanaProps) {
               {notificaciones.items.map((notificacion) => (
                 <li key={notificacion.id} className="border-b border-line-soft last:border-b-0">
                   <Link
-                    href={DESTINOS[notificacion.tipo]}
+                    href={destinoDe(notificacion)}
                     prefetch={false}
                     onClick={(event) => void abrirNotificacion(event, notificacion)}
                     data-testid="notificacion"

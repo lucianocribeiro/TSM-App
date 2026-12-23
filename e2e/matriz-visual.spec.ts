@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { copy } from "../src/lib/copy/es-AR";
+import { copyLicencias } from "../src/lib/copy/licencias";
 import { copyMisRecibos } from "../src/lib/copy/mis-recibos";
 import { copyRecibos } from "../src/lib/copy/recibos";
 import { copyTiposRecibo } from "../src/lib/copy/tipos-recibo";
@@ -249,6 +250,54 @@ async function abrirInclusion(page: Page, etiqueta: string): Promise<string> {
   return `Elsa ${sufijo} Visual Libre`;
 }
 let inclusionVisual = "";
+
+// F3-04: an Empleado with leaves in the given states, each with its history,
+// written as the leave functions would. Returns the leaves' ids, in order.
+type EstadoLicencia = "pendiente" | "comprobante_pedido" | "aprobada" | "rechazada" | "cancelada";
+const MOTIVOS: Partial<Record<EstadoLicencia, string>> = {
+  comprobante_pedido: "Necesitamos el certificado médico con la fecha del turno.",
+  rechazada: "En esas fechas ya hay dos personas de tu sucursal de vacaciones. Pedila para otra semana.",
+};
+const TIPOS_LICENCIA = ["salud", "vacaciones", "examen", "maternidad_paternidad", "fallecimiento_familiar"] as const;
+
+async function abrirLicencias(page: Page, etiqueta: string, estados: readonly EstadoLicencia[]): Promise<string[]> {
+  const admin = await adminNuevo(`visual-${etiqueta}-admin`, cuentas.add);
+  const empleado = await createE2EUser(`visual-${etiqueta}`);
+  cuentas.add(empleado.id);
+  const service = localServiceClient();
+  const ids: string[] = [];
+  for (const [i, estado] of estados.entries()) {
+    const mes = String(9 - i).padStart(2, "0");
+    const { data, error } = await service
+      .from("licencias")
+      .insert({ empleado_id: empleado.id, tipo: TIPOS_LICENCIA[i], desde: `2026-${mes}-07`, hasta: `2026-${mes}-${11 + i}`, estado, nota: "Tengo turno a la mañana." })
+      .select("id")
+      .single();
+    expect(error).toBeNull();
+    const id = data!.id;
+    ids.push(id);
+    const linea = { licencia_id: id, actor_id: empleado.id, estado_nuevo: "pendiente" as const, creado_en: `2026-${mes}-01T13:00:00Z` };
+    expect((await service.from("licencia_historial").insert(linea)).error).toBeNull();
+    if (estado !== "pendiente") {
+      const cambio = await service.from("licencia_historial").insert({
+        licencia_id: id,
+        actor_id: estado === "cancelada" ? empleado.id : admin.id,
+        estado_anterior: "pendiente",
+        estado_nuevo: estado,
+        comentario: MOTIVOS[estado] ?? null,
+        creado_en: `2026-${mes}-02T14:30:00Z`,
+      });
+      expect(cambio.error).toBeNull();
+    }
+    const comprobante = await service
+      .from("licencia_comprobantes")
+      .insert({ licencia_id: id, archivo_path: `${empleado.id}/${id}/${randomUUID()}.pdf`, subido_por: empleado.id });
+    expect(comprobante.error).toBeNull();
+  }
+  await loginAs(page, empleado);
+  await page.goto("/mis-licencias");
+  return ids;
+}
 
 const PANTALLAS: Pantalla[] = [
   {
@@ -651,6 +700,59 @@ const PANTALLAS: Pantalla[] = [
       await page.goto("/configuracion/historial");
     },
     lista: (page) => page.getByRole("heading", { level: 1, name: copy.configuracion.historial.title }),
+  },
+  // F3-04: Mis licencias.
+  {
+    nombre: "mis-licencias",
+    abrir: async (page) => {
+      await abrirLicencias(page, "licencias", ["pendiente", "comprobante_pedido", "aprobada", "rechazada", "cancelada"]);
+    },
+    lista: (page) => page.getByTestId("aviso-comprobante"),
+  },
+  {
+    nombre: "mis-licencias-vacia",
+    abrir: async (page) => {
+      await abrirLicencias(page, "licencias-vacia", []);
+    },
+    lista: (page) => page.getByTestId("mis-licencias-vacio"),
+  },
+  {
+    nombre: "mis-licencias-pedir",
+    abrir: async (page) => {
+      await abrirLicencias(page, "licencias-pedir", []);
+    },
+    trasCargar: async (page) => {
+      const f = copyLicencias.formulario;
+      await page.getByRole("button", { name: copyLicencias.pedir }).click();
+      await page.getByLabel(f.tipo, { exact: true }).selectOption("salud");
+      await page.getByLabel(f.desde, { exact: true }).fill("2027-03-10");
+      await page.getByLabel(f.hasta, { exact: true }).fill("2027-03-12");
+      await page.getByLabel(f.nota, { exact: true }).fill("Tengo turno a la mañana.");
+      await page.getByLabel(f.archivosLabel).setInputFiles(
+        ["certificado-medico.pdf", "orden-de-estudios-de-laboratorio-marzo-2027.pdf"].map((name) => ({
+          name,
+          mimeType: "application/pdf",
+          buffer: Buffer.from("%PDF-1.4 visual"),
+        })),
+      );
+    },
+    lista: (page) => page.getByTestId("archivo-elegido").nth(1),
+  },
+  {
+    nombre: "licencia-comprobante-pedido",
+    abrir: async (page) => {
+      const [id] = await abrirLicencias(page, "licencia-comprobante", ["comprobante_pedido"]);
+      await page.goto(`/mis-licencias/${id}`);
+    },
+    lista: (page) => page.getByTestId("motivo-comprobante"),
+  },
+  {
+    nombre: "licencia-rechazada",
+    abrir: async (page) => {
+      const [id] = await abrirLicencias(page, "licencia-rechazada", ["rechazada"]);
+      await page.goto(`/mis-licencias/${id}`);
+    },
+    lista: (page) => page.getByTestId("historial-licencia").nth(1),
   },
 ];
 

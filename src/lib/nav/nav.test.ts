@@ -3,10 +3,11 @@ import { copy } from "@/lib/copy/es-AR";
 import { getNavItems, isActivePath } from "./nav";
 
 describe("getNavItems", () => {
-  it("shows Mi Legajo and Mis Recibos to an empleado", () => {
+  it("shows Mi Legajo, Mis Recibos and Licencias to an empleado", () => {
     expect(getNavItems("empleado")).toEqual([
       { href: "/mi-legajo", label: copy.nav.miLegajo, number: "01" },
       { href: "/mis-recibos", label: copy.nav.misRecibos, number: "02" },
+      { href: "/mis-licencias", label: copy.nav.misLicencias, number: "03" },
     ]);
   });
 
@@ -21,15 +22,16 @@ describe("getNavItems", () => {
     expect(delAdmin.filter((item) => item.badge).map((item) => [item.href, item.badge])).toEqual([["/mis-recibos", "3"]]);
   });
 
-  it("shows Mi Legajo, Mis Recibos (CR-8), Legajos, Aprobaciones, Recibos, Usuarios and Configuración to an admin, numbered in order", () => {
+  it("shows Mi Legajo, Mis Recibos (CR-8), Licencias (F3-04), Legajos, Aprobaciones, Recibos, Usuarios and Configuración to an admin, numbered in order", () => {
     expect(getNavItems("admin")).toEqual([
       { href: "/mi-legajo", label: copy.nav.miLegajo, number: "01" },
       { href: "/mis-recibos", label: copy.nav.misRecibos, number: "02" },
-      { href: "/legajos", label: copy.nav.legajos, number: "03" },
-      { href: "/aprobaciones", label: copy.nav.aprobaciones, number: "04" },
-      { href: "/recibos", label: copy.nav.recibos, number: "05" },
-      { href: "/usuarios", label: copy.nav.usuarios, number: "06" },
-      { href: "/configuracion", label: copy.nav.configuracion, number: "07" },
+      { href: "/mis-licencias", label: copy.nav.misLicencias, number: "03" },
+      { href: "/legajos", label: copy.nav.legajos, number: "04" },
+      { href: "/aprobaciones", label: copy.nav.aprobaciones, number: "05" },
+      { href: "/recibos", label: copy.nav.recibos, number: "06" },
+      { href: "/usuarios", label: copy.nav.usuarios, number: "07" },
+      { href: "/configuracion", label: copy.nav.configuracion, number: "08" },
     ]);
   });
 });
@@ -41,6 +43,8 @@ describe("getNavItems: accounts excluded from payslips (CR-10)", () => {
       expect(items.map((item) => item.href)).not.toContain("/mis-recibos");
       expect(items.some((item) => item.badge)).toBe(false);
       expect(items[0]).toMatchObject({ href: "/mi-legajo", number: "01" });
+      // Licencias takes its place (F3-04).
+      expect(items[1]).toMatchObject({ href: "/mis-licencias", number: "02" });
     }
     expect(getNavItems("empleado", { misRecibos: true }).map((item) => item.href)).toContain("/mis-recibos");
   });
