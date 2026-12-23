@@ -1,14 +1,14 @@
-# PRD Fase 3 v0.1 — Licencias, comunicados y cierre de producción
+# PRD Fase 3 v0.2 — Licencias, comunicados y cierre de producción
 
 | Field | Value |
 |---|---|
 | Project | APP - TSM — Portal "Mi TSM" (Tecno San Martín) |
 | Phase | Fase 3 |
-| Status | Draft (v0.1), created by `TSM-F3-02` |
-| Sources | Prompt `TSM-F3-02` (Luciano's decisions for the phase), PRD Fase 2 v1.5, Constitution v0.19 |
+| Status | Draft (v0.2), created by `TSM-F3-02`, pieces described by `TSM-F3-02-FIX-01` |
+| Sources | Prompts `TSM-F3-02` (Luciano's decisions for the phase) and `TSM-F3-02-FIX-01` (the pieces), PRD Fase 2 v1.5, Constitution v0.19 |
 | Date | 23/12/2026 |
 
-Change log: v0.1 — first draft: objective, pieces, Luciano's decisions on licencias, aprobación, comunicados, retención and notificaciones; the notifications infrastructure in detail (F3-02).
+Change log: v0.2 — the pieces F3-03 to F3-09 and F3-12 to F3-14 described (§2), no decision changed (TSM-F3-02-FIX-01). v0.1 — first draft: objective, pieces, Luciano's decisions on licencias, aprobación, comunicados, retención and notificaciones; the notifications infrastructure in detail (F3-02).
 
 ---
 
@@ -26,14 +26,18 @@ In-app notifications (F3-02) serve the first two.
 |---|---|---|
 | F3-01 | Email | **Out of the phase** (Luciano, 24/11/2026). No email of any kind in Fase 3 |
 | F3-02 | In-app notifications: table, functions, bell for every active account (§5). No module creates one yet | This piece |
-| F3-03 to F3-05 | Licencias y ausencias (§3) | To build. The split between the three is defined in each prompt |
-| F3-06 | Not described in the sources of this draft | To be confirmed by Luciano |
-| F3-07, F3-08 | Comunicados internos (§4) | To build. The split between the two is defined in each prompt |
-| F3-09 | Production review, limited to the HTTP headers and the dependency audit | To do |
+| F3-03 | **Esquema de licencias:** leave types, requests, states (pendiente, comprobante pedido, aprobado, rechazado, cancelado), private bucket for the proofs, functions to ask, cancel, attach a proof, approve, reject, ask for a proof and enter a leave as Admin, and the notifications they create. Typed refusal in `purgar_cuenta` for the new tables | To build |
+| F3-04 | **Empleado:** ask for a leave with an optional proof, attach it later while pending, cancel while pending, and their own history («Mis licencias») | To build |
+| F3-05 | **Admin:** leave requests in the Aprobaciones inbox with a filter by type; approve, reject or ask for a proof; enter a leave on behalf of an employee (approved at once); notification to the employee. Updates the destinations of the leave notifications and reviews how the badge updates on navigation | To build |
+| F3-06 | **Calendario de ausencias:** monthly view of the approved leaves with filters, and the «En licencia» card in Legajos. Who sees it is confirmed in this piece | To build |
+| F3-07 | **Esquema de comunicados:** announcements, audience (every active account or specific accounts), attachments, a read record per account and the `comunicado_nuevo` notification | To build |
+| F3-08 | **Comunicados:** the Admin publishes; each account sees its list with read and unread ones and gets the notification. Updates the destination of `comunicado_nuevo` | To build |
+| F3-09 | **Seguridad de producción:** review of the HTTP headers and full dependency audit | To do |
 | F3-10 | Database sizing | **No work:** 20 to 50 people, the database needs no special sizing |
 | F3-11 | Handled by Luciano | **Out of the development scope** |
-| F3-12 | Retention (§6) | To document |
-| F3-13, F3-14 | Not described in the sources of this draft | To be confirmed by Luciano |
+| F3-12 | **Retención:** documented rule (§6: the deactivated account is kept and nothing is deleted) and typed refusal in `purgar_cuenta` for the Fase 2 receipt tables, which today arrive as a raw 23503 error | To build |
+| F3-13 | **Tests:** e2e of licencias and comunicados, and full regression | To do |
+| F3-14 | **Cierre de fase:** full Codex audit, Constitution, final PRD Fase 3 and handoff documents | To do |
 
 The pre-go-live checklist (PRD Fase 2 §11) is outside this phase.
 
