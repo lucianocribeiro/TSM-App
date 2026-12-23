@@ -245,6 +245,85 @@ describe("account state at the database (GAP-01)", () => {
         esperado: "pura",
         llamar: (c) => c.rpc("is_valid_solicitud_valor", { campo: "alergias", valor: "Polen" }),
       },
+      is_valid_licencia_path: {
+        esperado: "pura",
+        llamar: (c, x) => c.rpc("is_valid_licencia_path", { path: `${x.propio.id}/${randomUUID()}/${randomUUID()}.pdf` }),
+      },
+      // F3-03: each checks for an active account (or Admin) first, so any id
+      // gets the refusal.
+      licencia_pedir: {
+        esperado: "42501",
+        llamar: (c) => c.rpc("licencia_pedir", { p_tipo: "salud", p_desde: "2026-01-01", p_hasta: "2026-01-02", p_nota: "" }),
+      },
+      licencia_registrar_comprobante: {
+        esperado: "42501",
+        llamar: (c, x) =>
+          c.rpc("licencia_registrar_comprobante", {
+            p_licencia: randomUUID(),
+            p_archivo_path: `${x.propio.id}/${randomUUID()}/${randomUUID()}.pdf`,
+          }),
+      },
+      licencia_cancelar: { esperado: "42501", llamar: (c) => c.rpc("licencia_cancelar", { p_licencia: randomUUID() }) },
+      licencia_aprobar: { esperado: "42501", llamar: (c) => c.rpc("licencia_aprobar", { p_licencia: randomUUID() }) },
+      licencia_rechazar: {
+        esperado: "42501",
+        llamar: (c) => c.rpc("licencia_rechazar", { p_licencia: randomUUID(), p_motivo: "Intento" }),
+      },
+      licencia_pedir_comprobante: {
+        esperado: "42501",
+        llamar: (c) => c.rpc("licencia_pedir_comprobante", { p_licencia: randomUUID(), p_motivo: "Intento" }),
+      },
+      licencia_cargar_admin: {
+        esperado: "42501",
+        llamar: (c, x) =>
+          c.rpc("licencia_cargar_admin", {
+            p_empleado: x.victima.id,
+            p_tipo: "salud",
+            p_desde: "2026-01-01",
+            p_hasta: "2026-01-02",
+            p_nota: "",
+          }),
+      },
+      // F3-03, internal: nobody signed in may execute them.
+      licencia_bloquear: { esperado: "42501", llamar: (c, x) => c.rpc("licencia_bloquear", { p_empleado: x.victima.id }) },
+      licencia_cambiar_estado: {
+        esperado: "42501",
+        llamar: (c) =>
+          c.rpc("licencia_cambiar_estado", {
+            p_licencia: randomUUID(),
+            p_anterior: "pendiente",
+            p_nuevo: "aprobada",
+            p_comentario: "Intento",
+          }),
+      },
+      licencia_crear: {
+        esperado: "42501",
+        llamar: (c, x) =>
+          c.rpc("licencia_crear", {
+            p_empleado: x.victima.id,
+            p_tipo: "salud",
+            p_desde: "2026-01-01",
+            p_hasta: "2026-01-02",
+            p_nota: "",
+            p_estado: "aprobada",
+            p_admin: x.victima.id,
+          }),
+      },
+      licencia_decidir: {
+        esperado: "42501",
+        llamar: (c) =>
+          c.rpc("licencia_decidir", {
+            p_licencia: randomUUID(),
+            p_desde_estados: ["pendiente"],
+            p_nuevo: "aprobada",
+            p_comentario: "Intento",
+            p_notificacion: "licencia_aprobada",
+          }),
+      },
+      licencia_notificar_admins: {
+        esperado: "42501",
+        llamar: (c, x) => c.rpc("licencia_notificar_admins", { p_licencia: randomUUID(), p_empleado: x.victima.id }),
+      },
       marcar_password_temporal: {
         esperado: "42501",
         llamar: (c, x) => c.rpc("marcar_password_temporal", { p_profile_id: x.victima.id }),

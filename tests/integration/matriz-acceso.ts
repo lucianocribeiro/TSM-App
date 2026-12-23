@@ -20,7 +20,7 @@ import {
 } from "./recibos";
 
 // The access matrix (F1-11A, GAP-01 and GAP-02): every table and every
-// bucket (legajo-docs; recibos and firmas, F2-03), every actor, every operation (SELECT, INSERT, UPDATE,
+// bucket (legajo-docs; recibos and firmas, F2-03; licencias, F3-03), every actor, every operation (SELECT, INSERT, UPDATE,
 // DELETE), with the exact expected outcome. Table-driven: a new table is one
 // entry in TABLAS (the type requires an entry for every table in the
 // generated types) with its expectation for every actor in ACTORES.
@@ -130,6 +130,33 @@ function notificacionPermanente(service: TypedClient, titular: string): Promise<
   return hecho;
 }
 
+// F3-03: one leave per titular for the matrix, with its history line and a
+// proof (no role can delete them: kept), written with the service role. It is
+// open, so the upload rule would take a file from its owner.
+export const LICENCIAS_BUCKET = "licencias";
+type LicenciaPermanente = { licencia: string; historial: string; comprobante: string; path: string };
+const licenciasMatriz = new Map<string, Promise<LicenciaPermanente>>();
+function licenciaPermanente(service: TypedClient, titular: string): Promise<LicenciaPermanente> {
+  let hecho = licenciasMatriz.get(titular);
+  if (!hecho) {
+    hecho = (async () => {
+      const licencia = await primera(
+        service.from("licencias").insert({ empleado_id: titular, tipo: "salud", desde: "2020-01-01", hasta: "2020-01-02" }).select("id"),
+      );
+      const path = `${titular}/${licencia.id}/${randomUUID()}.pdf`;
+      const historial = await primera(
+        service.from("licencia_historial").insert({ licencia_id: licencia.id, actor_id: titular, estado_nuevo: "pendiente" }).select("id"),
+      );
+      const comprobante = await primera(
+        service.from("licencia_comprobantes").insert({ licencia_id: licencia.id, archivo_path: path, subido_por: titular }).select("id"),
+      );
+      return { licencia: licencia.id, historial: historial.id, comprobante: comprobante.id, path };
+    })();
+    licenciasMatriz.set(titular, hecho);
+  }
+  return hecho;
+}
+
 const P = "permitido";
 const V = "sin-filas";
 const N = "denegado";
@@ -157,6 +184,8 @@ export const BUCKET_ALTA_AFIP = `storage.objects (${DOCUMENTOS_BUCKET}, alta_afi
 // F2-03: the receipts and signatures buckets.
 export const BUCKET_RECIBOS = `storage.objects (${RECIBOS_BUCKET})`;
 export const BUCKET_FIRMAS = `storage.objects (${FIRMAS_BUCKET})`;
+// F3-03: the proofs of the leaves.
+export const BUCKET_LICENCIAS = `storage.objects (${LICENCIAS_BUCKET})`;
 
 // The titular's current Alta de AFIP, as an Admin leaves it (approved at
 // once): object and row. The service role keeps the values it writes.
@@ -222,7 +251,7 @@ async function borrarSolicitudes(service: TypedClient, titular: Titular) {
 }
 
 export const TABLAS: Record<
-  Tabla | typeof BUCKET_DOCUMENTOS | typeof DOCUMENTOS_ALTA_AFIP | typeof BUCKET_ALTA_AFIP | typeof BUCKET_RECIBOS | typeof BUCKET_FIRMAS,
+  Tabla | typeof BUCKET_DOCUMENTOS | typeof DOCUMENTOS_ALTA_AFIP | typeof BUCKET_ALTA_AFIP | typeof BUCKET_RECIBOS | typeof BUCKET_FIRMAS | typeof BUCKET_LICENCIAS,
   EspecTabla
 > = {
   // No INSERT or DELETE for any API role; UPDATE (role) is Admin only.
@@ -889,6 +918,71 @@ export const TABLAS: Record<
     },
   },
 
+  // F3-03: the owner reads their leaves, proofs and history, an Admin every
+  // row; only the functions write them.
+  licencias: {
+    preparar: async (service, titular) => ({ ...(await licenciaPermanente(service, titular.id)) }),
+    estado: (service, titular) => filas(service.from("licencias").select("*").eq("empleado_id", titular.id).order("id")),
+    ops: {
+      select: (c, _l, _t, o) => r(c.from("licencias").select("id").eq("id", o.licencia)),
+      insert: (c, _l, t) =>
+        r(c.from("licencias").insert({ empleado_id: t.id, tipo: "salud", desde: "2021-01-01", hasta: "2021-01-01" }).select("id")),
+      update: (c, _l, _t, o) => r(c.from("licencias").update({ estado: "aprobada" }).eq("id", o.licencia).select("id")),
+      delete: (c, _l, _t, o) => r(c.from("licencias").delete().eq("id", o.licencia).select("id")),
+    },
+    limpiar: async () => undefined,
+    esperado: {
+      anon: e(N, N, N, N),
+      "empleado-propio": e(P, N, N, N),
+      "empleado-ajeno": e(V, N, N, N),
+      admin: e(P, N, N, N),
+      ...inactivo(e(V, N, N, N)),
+      "cambio-forzado-propio": e(P, N, N, N),
+    },
+  },
+
+  licencia_comprobantes: {
+    preparar: async (service, titular) => ({ ...(await licenciaPermanente(service, titular.id)) }),
+    estado: (service, _titular, o) => filas(service.from("licencia_comprobantes").select("*").eq("licencia_id", o.licencia).order("id")),
+    ops: {
+      select: (c, _l, _t, o) => r(c.from("licencia_comprobantes").select("id").eq("id", o.comprobante)),
+      insert: (c, _l, t, o) =>
+        r(c.from("licencia_comprobantes").insert({ licencia_id: o.licencia, archivo_path: `${t.id}/${o.licencia}/${randomUUID()}.pdf`, subido_por: t.id }).select("id")),
+      update: (c, _l, _t, o) => r(c.from("licencia_comprobantes").update({ subido_en: new Date().toISOString() }).eq("id", o.comprobante).select("id")),
+      delete: (c, _l, _t, o) => r(c.from("licencia_comprobantes").delete().eq("id", o.comprobante).select("id")),
+    },
+    limpiar: async () => undefined,
+    esperado: {
+      anon: e(N, N, N, N),
+      "empleado-propio": e(P, N, N, N),
+      "empleado-ajeno": e(V, N, N, N),
+      admin: e(P, N, N, N),
+      ...inactivo(e(V, N, N, N)),
+      "cambio-forzado-propio": e(P, N, N, N),
+    },
+  },
+
+  licencia_historial: {
+    preparar: async (service, titular) => ({ ...(await licenciaPermanente(service, titular.id)) }),
+    estado: (service, _titular, o) => filas(service.from("licencia_historial").select("*").eq("licencia_id", o.licencia).order("id")),
+    ops: {
+      select: (c, _l, _t, o) => r(c.from("licencia_historial").select("id").eq("id", o.historial)),
+      insert: (c, _l, t, o) =>
+        r(c.from("licencia_historial").insert({ licencia_id: o.licencia, actor_id: t.id, estado_nuevo: "aprobada" }).select("id")),
+      update: (c, _l, _t, o) => r(c.from("licencia_historial").update({ comentario: "Intento" }).eq("id", o.historial).select("id")),
+      delete: (c, _l, _t, o) => r(c.from("licencia_historial").delete().eq("id", o.historial).select("id")),
+    },
+    limpiar: async () => undefined,
+    esperado: {
+      anon: e(N, N, N, N),
+      "empleado-propio": e(P, N, N, N),
+      "empleado-ajeno": e(V, N, N, N),
+      admin: e(P, N, N, N),
+      ...inactivo(e(V, N, N, N)),
+      "cambio-forzado-propio": e(P, N, N, N),
+    },
+  },
+
   // The owner reads their own signatures and evidence.
   firmas_empleado: {
     preparar: async (service, titular) => ({ id: (await reciboPermanente(service, titular.id)).firma }),
@@ -1149,6 +1243,55 @@ export const TABLAS: Record<
       admin: e(P, N, N, V),
       ...inactivo(e(V, N, N, V)),
       "cambio-forzado-propio": e(P, N, N, V),
+    },
+  },
+  [BUCKET_LICENCIAS]: {
+    preparar: async (service, titular) => {
+      const { licencia, path } = await licenciaPermanente(service, titular.id);
+      // Stored again for each cell: the previous cell's cleanup removed it.
+      await subir(service, LICENCIAS_BUCKET, path, fakePdf("matriz original"), "application/pdf");
+      return { path, nuevo: `${titular.id}/${licencia}/${randomUUID()}.pdf` };
+    },
+    estado: async (service, _titular, o) => {
+      const bucket = service.storage.from(LICENCIAS_BUCKET);
+      const [actual, nuevo] = await Promise.all([bucket.download(o.path), bucket.download(o.nuevo)]);
+      return {
+        actual: actual.data ? await actual.data.text() : null,
+        nuevo: nuevo.data ? await nuevo.data.text() : null,
+      };
+    },
+    ops: {
+      select: async (c, _l, _t, o) => ((await c.storage.from(LICENCIAS_BUCKET).download(o.path)).data ? P : V),
+      insert: async (c, _l, _t, o) => {
+        const { error } = await c.storage
+          .from(LICENCIAS_BUCKET)
+          .upload(o.nuevo, fakePdf("matriz intento"), { contentType: "application/pdf" });
+        return error ? N : P;
+      },
+      update: async (c, _l, _t, o) => {
+        const { error } = await c.storage
+          .from(LICENCIAS_BUCKET)
+          .update(o.path, fakePdf("matriz cambiado"), { contentType: "application/pdf" });
+        return error ? N : P;
+      },
+      delete: async (c, _l, _t, o) => {
+        const { data, error } = await c.storage.from(LICENCIAS_BUCKET).remove([o.path]);
+        if (error) return N;
+        return (data?.length ?? 0) > 0 ? P : V;
+      },
+    },
+    limpiar: async (service, _titular, o) => {
+      await service.storage.from(LICENCIAS_BUCKET).remove([o.path, o.nuevo]);
+    },
+    // The owner and an Admin upload (the leave is open); nobody overwrites or
+    // removes a proof.
+    esperado: {
+      anon: e(V, N, N, V),
+      "empleado-propio": e(P, P, N, V),
+      "empleado-ajeno": e(V, N, N, V),
+      admin: e(P, P, N, V),
+      ...inactivo(e(V, N, N, V)),
+      "cambio-forzado-propio": e(P, P, N, V),
     },
   },
 };
