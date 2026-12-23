@@ -11,6 +11,8 @@ const state = vi.hoisted(() => ({
   contarMisPendientes: vi.fn(async (): Promise<number> => 2),
   // CR-10: whether the caller is excluded from payslips (null: read failed).
   excluida: vi.fn(async (): Promise<boolean | null> => false),
+  // F3-02: the caller's own notifications (null: read failed).
+  notificaciones: vi.fn(async (yo: string): Promise<{ items: unknown[]; noLeidas: number; yo: string } | null> => ({ items: [], noLeidas: 4, yo })),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -28,6 +30,7 @@ vi.mock("./AppShell", () => ({ AppShell: () => null }));
 vi.mock("@/lib/aprobaciones/bandeja-datos", () => ({ contarPendientes: () => state.contarPendientes() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/recibos/mis-recibos-datos", () => ({ contarMisPendientes: () => state.contarMisPendientes() }));
+vi.mock("@/lib/notificaciones/datos", () => ({ cargarNotificaciones: (_client: unknown, yo: string) => state.notificaciones(yo) }));
 vi.mock("@/lib/recibos/exclusiones", () => ({ cuentaExcluida: () => state.excluida() }));
 
 const { default: AppLayout } = await import("./layout");
@@ -106,6 +109,37 @@ describe("approvals bell", () => {
     state.pathname = "/cambiar-password";
     expect(await pendientesDe()).toBeNull();
     expect(state.contarPendientes).not.toHaveBeenCalled();
+  });
+});
+
+// F3-02: the bell of every active account.
+describe("notifications bell", () => {
+  const activa = { estadoCuenta: "activa" as const, debeCambiarPassword: false };
+  const campanaDe = async () => {
+    const { conCampana, notificaciones } = ((await render()) as { props: { conCampana: boolean; notificaciones: unknown } }).props;
+    return { conCampana, notificaciones };
+  };
+
+  beforeEach(() => state.notificaciones.mockClear());
+
+  it("gives an active Empleado and an active Admin the bell, with their own notifications", async () => {
+    for (const rol of ["empleado", "admin"] as const) {
+      state.user = user(activa, rol);
+      expect(await campanaDe(), rol).toEqual({ conCampana: true, notificaciones: { items: [], noLeidas: 4, yo: "user-1" } });
+    }
+  });
+
+  it("keeps the bell when the notifications cannot be read", async () => {
+    state.user = user(activa);
+    state.notificaciones.mockImplementationOnce(async () => null);
+    expect(await campanaDe()).toEqual({ conCampana: true, notificaciones: null });
+  });
+
+  it("shows no bell and reads nothing during the forced password change", async () => {
+    state.user = user({ estadoCuenta: "activa", debeCambiarPassword: true });
+    state.pathname = "/cambiar-password";
+    expect(await campanaDe()).toEqual({ conCampana: false, notificaciones: null });
+    expect(state.notificaciones).not.toHaveBeenCalled();
   });
 });
 

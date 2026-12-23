@@ -7,6 +7,7 @@ import { getSessionUser } from "@/lib/auth/session";
 import { copy } from "@/lib/copy/es-AR";
 import { MENU_COOKIE, parseEstadoMenu } from "@/lib/nav/menu";
 import { getNavItems } from "@/lib/nav/nav";
+import { cargarNotificaciones } from "@/lib/notificaciones/datos";
 import { cuentaExcluida } from "@/lib/recibos/exclusiones";
 import { contarMisPendientes } from "@/lib/recibos/mis-recibos-datos";
 import { createClient } from "@/lib/supabase/server";
@@ -46,10 +47,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const cookieStore = await cookies();
   const theme = parseTheme(cookieStore.get(THEME_COOKIE)?.value);
   const menu = parseEstadoMenu(cookieStore.get(MENU_COOKIE)?.value);
-  // The approvals bell: an active Admin past the forced password change only.
+  // The approvals count of the bell: an active Admin past the forced password change only.
   // pendientes_admin() refuses anyone else, so the count never reaches them.
-  const conBell = user.role === "admin" && cuenta.estadoCuenta === "activa" && !cuenta.debeCambiarPassword;
-  const pendientes = conBell ? ((await contarPendientes()) ?? 0) : null;
+  const conPendientes = user.role === "admin" && cuenta.estadoCuenta === "activa" && !cuenta.debeCambiarPassword;
+  const pendientes = conPendientes ? ((await contarPendientes()) ?? 0) : null;
   // The Mis Recibos counter (RF-23): any active account past the forced
   // password change (CR-8: Admins have receipts too); the count is the
   // caller's own (the function filters by auth.uid()).
@@ -59,6 +60,9 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const excluida = activaSinCambio ? (await cuentaExcluida(await createClient(), user.id)) === true : false;
   const conRecibos = activaSinCambio && !excluida;
   const misRecibosPendientes = conRecibos ? await contarMisPendientes(await createClient()) : 0;
+  // The bell (F3-02): the caller's own notifications, for any active account
+  // past the forced password change (its actions refuse anyone else).
+  const notificaciones = activaSinCambio ? await cargarNotificaciones(await createClient(), user.id) : null;
 
   return (
     <AppShell
@@ -69,6 +73,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       roleLabel={copy.auth.roles[user.role]}
       initialTheme={theme}
       initialMenu={menu}
+      conCampana={activaSinCambio}
+      notificaciones={notificaciones}
       pendientes={pendientes}
       cambioPendiente={cuenta.debeCambiarPassword}
     >

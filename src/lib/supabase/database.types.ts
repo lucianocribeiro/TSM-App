@@ -597,6 +597,41 @@ export type Database = {
           },
         ]
       }
+      notificaciones: {
+        Row: {
+          creada_en: string
+          destinatario_id: string
+          entidad_id: string | null
+          id: string
+          leida_en: string | null
+          tipo: Database["public"]["Enums"]["notificacion_tipo"]
+        }
+        Insert: {
+          creada_en?: string
+          destinatario_id: string
+          entidad_id?: string | null
+          id?: string
+          leida_en?: string | null
+          tipo: Database["public"]["Enums"]["notificacion_tipo"]
+        }
+        Update: {
+          creada_en?: string
+          destinatario_id?: string
+          entidad_id?: string | null
+          id?: string
+          leida_en?: string | null
+          tipo?: Database["public"]["Enums"]["notificacion_tipo"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notificaciones_destinatario_id_fkey"
+            columns: ["destinatario_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           created_at: string
@@ -1262,6 +1297,16 @@ export type Database = {
         Args: { p_direccion: string; p_item_id: string; p_version: number }
         Returns: undefined
       }
+      notificacion_crear: {
+        Args: {
+          p_destinatario: string
+          p_entidad: string
+          p_tipo: Database["public"]["Enums"]["notificacion_tipo"]
+        }
+        Returns: string
+      }
+      notificacion_marcar_leida: { Args: { p_id: string }; Returns: undefined }
+      notificaciones_marcar_todas_leidas: { Args: never; Returns: number }
       pendientes_admin: {
         Args: never
         Returns: {
@@ -1392,6 +1437,12 @@ export type Database = {
         | "viudo"
         | "union_convivencial"
       estado_laboral: "activo" | "en_prueba"
+      notificacion_tipo:
+        | "licencia_pendiente"
+        | "licencia_aprobada"
+        | "licencia_rechazada"
+        | "licencia_comprobante_pedido"
+        | "comunicado_nuevo"
       recibo_estado: "pendiente" | "firmado"
       recibo_inclusion_accion: "incluir" | "excluir"
       recibo_override_motivo: "dni_no_encontrado" | "no_verificable" | "sin_dni"
@@ -1568,6 +1619,13 @@ export const Constants = {
         "union_convivencial",
       ],
       estado_laboral: ["activo", "en_prueba"],
+      notificacion_tipo: [
+        "licencia_pendiente",
+        "licencia_aprobada",
+        "licencia_rechazada",
+        "licencia_comprobante_pedido",
+        "comunicado_nuevo",
+      ],
       recibo_estado: ["pendiente", "firmado"],
       recibo_inclusion_accion: ["incluir", "excluir"],
       recibo_override_motivo: [

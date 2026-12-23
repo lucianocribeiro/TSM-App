@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { copy } from "../src/lib/copy/es-AR";
 import { formatCopy } from "../src/lib/copy/format";
+import { copyNotificaciones } from "../src/lib/copy/notificaciones";
 import { adminNuevo, documentoPendiente, empleadoCompleto, registro, solicitudPendiente } from "./datos";
 import { loginAs } from "./helpers";
 import { screenshotBoth } from "./screens";
@@ -16,6 +17,10 @@ const cuentas = registro();
 test.afterAll(cuentas.limpiar);
 
 const campana = (page: Page) => page.getByTestId("campana").filter({ visible: true });
+
+// The accessible name: the approvals count, then the Admin's own unread
+// notifications (none here) (F3-02).
+const nombre = (aprobaciones: string) => `${aprobaciones}. ${formatCopy(copyNotificaciones.sinLeer, { n: "0" })}`;
 
 type Apartados = { solicitudes: string[]; documentos: string[] };
 
@@ -66,7 +71,7 @@ test("the bell: no badge at zero, the exact count, and 9+ above nine", async ({ 
 
     // Zero: a neutral bell, no badge.
     await loginAs(page, admin);
-    await expect(campana(page)).toHaveAccessibleName(copy.campana.sinPendientes);
+    await expect(campana(page)).toHaveAccessibleName(nombre(copy.campana.sinPendientes));
     await expect(campana(page).getByTestId("campana-conteo")).toHaveCount(0);
     await page.goto("/aprobaciones");
     await expect(page.getByTestId("bandeja-vacia")).toHaveText(copy.aprobaciones.bandeja.vacio);
@@ -76,7 +81,7 @@ test("the bell: no badge at zero, the exact count, and 9+ above nine", async ({ 
     await solicitudPendiente(uno, [{ campo: "alergias", valor_propuesto: "Polen" }]);
     await page.reload();
     await expect(campana(page).getByTestId("campana-conteo")).toHaveText("1");
-    await expect(campana(page)).toHaveAccessibleName(formatCopy(copy.campana.pendientes, { n: "1" }));
+    await expect(campana(page)).toHaveAccessibleName(nombre(formatCopy(copy.campana.pendientes, { n: "1" })));
 
     // Eleven: the badge says 9+, the name the exact count.
     for (const tipo of ["dni_frente", "dni_dorso", "licencia_conducir"] as const) await documentoPendiente(uno, tipo, `campana-uno-${tipo}`);
@@ -90,7 +95,7 @@ test("the bell: no badge at zero, the exact count, and 9+ above nine", async ({ 
     }
     await page.reload();
     await expect(campana(page).getByTestId("campana-conteo")).toHaveText(copy.campana.tope);
-    await expect(campana(page)).toHaveAccessibleName(formatCopy(copy.campana.pendientes, { n: "11" }));
+    await expect(campana(page)).toHaveAccessibleName(nombre(formatCopy(copy.campana.pendientes, { n: "11" })));
     await expect(page.getByText(formatCopy(copy.aprobaciones.bandeja.total, { n: "11" }), { exact: true })).toBeVisible();
     await screenshotBoth(page, "campana-9-mas");
   } finally {

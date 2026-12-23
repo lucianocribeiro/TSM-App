@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { copy } from "../src/lib/copy/es-AR";
 import { formatCopy } from "../src/lib/copy/format";
+import { copyNotificaciones } from "../src/lib/copy/notificaciones";
 import { cuilDigitoVerificador } from "../src/lib/legajo/cuil";
 import { loginAs } from "./helpers";
 import { screenshotBoth } from "./screens";
@@ -118,10 +119,11 @@ test("a change request: bell, inbox, comparison, approval, and the employee sees
   await expect(empPage.getByTestId("banner-pendiente")).toBeVisible();
 
   await loginAs(page, await admin());
-  // The bell shows pending items and opens the inbox.
+  // The bell counts pending items; its panel leads to the inbox (F3-02).
   await expect(campana(page).getByTestId("campana-conteo")).toHaveText(/^([1-9]|9\+)$/);
   await expect(campana(page)).toHaveAccessibleName(/Aprobaciones: \d+ pendientes/);
   await campana(page).click();
+  await page.getByTestId("campana-aprobaciones").click();
   await expect(page).toHaveURL(/\/aprobaciones$/);
   await expect(page.getByRole("heading", { level: 1, name: t.bandeja.title })).toBeVisible();
   const item = itemDe(page, emp.nombre);
@@ -292,13 +294,19 @@ test("the Admin replaces a document keeping history, then for good after confirm
   expect((await download).suggestedFilename()).toBe("original.pdf");
 });
 
-test("an Empleado sees no bell and cannot reach the inbox", async ({ page }) => {
+test("an Empleado's bell shows no approvals, and they cannot reach the inbox", async ({ page }) => {
   const emp = await empleado("frontera", "96100006");
   await loginAs(page, emp);
-  await expect(page.getByTestId("campana")).toHaveCount(0);
+  const sinAprobaciones = async () => {
+    await expect(campana(page)).toHaveAccessibleName(formatCopy(copyNotificaciones.sinLeer, { n: "0" }));
+    await campana(page).click();
+    await expect(page.getByTestId("campana-panel")).toBeVisible();
+    await expect(page.getByTestId("campana-aprobaciones")).toHaveCount(0);
+  };
+  await sinAprobaciones();
   for (const path of ["/aprobaciones", `/aprobaciones/solicitudes/${randomUUID()}`, `/aprobaciones/documentos/${randomUUID()}`]) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/mi-legajo$/);
   }
-  await expect(page.getByTestId("campana")).toHaveCount(0);
+  await sinAprobaciones();
 });

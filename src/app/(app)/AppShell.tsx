@@ -3,19 +3,19 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useActionState, useState, type ReactNode } from "react";
-import { BellLink } from "@/components/ui/BellLink";
 import { Button } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
 import { Logo } from "@/components/ui/Logo";
 import { MenuButton } from "@/components/ui/MenuButton";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
-import { etiquetaCampana, textoCampana } from "@/lib/aprobaciones/campana";
 import { logout } from "@/lib/auth/actions";
 import { CAMBIAR_PASSWORD_PATH } from "@/lib/auth/gate";
 import { copy } from "@/lib/copy/es-AR";
 import { formatCopy } from "@/lib/copy/format";
 import { menuCookieString, type EstadoMenu } from "@/lib/nav/menu";
 import { isActivePath, type NavItem } from "@/lib/nav/nav";
+import { Campana } from "@/lib/notificaciones/Campana";
+import type { NotificacionesPropias } from "@/lib/notificaciones/tipos";
 import type { Theme } from "@/lib/theme/theme";
 import { anunciarSalida } from "@/lib/sesion/salida";
 import { SesionInactividad } from "./SesionInactividad";
@@ -30,15 +30,17 @@ type AppShellProps = {
   initialTheme: Theme;
   // Wide screens: the side menu shown or hidden (remembered per browser).
   initialMenu: EstadoMenu;
-  // The Admin's pending approvals, for the bell. Null: no bell (not an Admin).
+  // The bell: every active account past the forced password change (F3-02).
+  conCampana: boolean;
+  // The caller's own notifications. Null: they could not be read.
+  notificaciones: NotificacionesPropias | null;
+  // The Admin's pending approvals, for the bell. Null: not an Admin.
   pendientes: number | null;
   // A forced password change is pending (the inactivity limit then counts
   // only page loads).
   cambioPendiente: boolean;
   children: ReactNode;
 };
-
-const APROBACIONES_PATH = "/aprobaciones";
 
 const SIDEBAR_ID = "app-sidebar";
 
@@ -49,6 +51,8 @@ export function AppShell({
   roleLabel,
   initialTheme,
   initialMenu,
+  conCampana,
+  notificaciones,
   pendientes,
   cambioPendiente,
   children,
@@ -65,16 +69,6 @@ export function AppShell({
   }
   const [logoutState, logoutAction, logoutPending] = useActionState(logout, null);
   const totalPendientes = usePendientesAprobacion(pendientes);
-  const campana =
-    totalPendientes === null ? null : (
-      <BellLink
-        href={APROBACIONES_PATH}
-        label={etiquetaCampana(totalPendientes)}
-        badge={textoCampana(totalPendientes)}
-        onClick={() => setMenuOpen(false)}
-        className="shrink-0"
-      />
-    );
 
   return (
     <div className="min-h-screen">
@@ -85,7 +79,7 @@ export function AppShell({
       </div>
 
       {/* Top right corner, every width, left to right: the theme switch, the
-          bell (Admin), the account (email and role) and, below 900px, the
+          bell, the account (email and role) and, below 900px, the
           menu button at the right end. Below 900px it fills the top bar right
           of the logo (left 64px), so a long email is truncated there. */}
       <div className="fixed left-16 right-4 top-2.5 z-40 flex items-center justify-end gap-2 nav:left-auto nav:right-3 nav:top-3 nav:z-50">
@@ -94,7 +88,9 @@ export function AppShell({
           toDarkLabel={copy.theme.toDark}
           toLightLabel={copy.theme.toLight}
         />
-        {campana}
+        {conCampana ? (
+          <Campana notificaciones={notificaciones} pendientes={totalPendientes} onAbrir={() => setMenuOpen(false)} />
+        ) : null}
         {/* Plain text, not a control. The full email is in the title and in
             the group's accessible name; it is truncated on screen. */}
         <div

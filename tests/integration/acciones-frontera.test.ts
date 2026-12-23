@@ -5,6 +5,7 @@ import { CAMBIAR_PASSWORD_PATH, HOME_PATH, LOGIN_PATH } from "@/lib/auth/gate";
 import { LOGIN_INACTIVIDAD } from "@/lib/auth/guardia";
 import { copy } from "@/lib/copy/es-AR";
 import { copyMisRecibos } from "@/lib/copy/mis-recibos";
+import { copyNotificaciones } from "@/lib/copy/notificaciones";
 import { copyRecibos } from "@/lib/copy/recibos";
 import {
   crearCambioForzado,
@@ -59,6 +60,7 @@ const recibos = await import("@/app/(app)/recibos/actions");
 const estadoFirmas = await import("@/app/(app)/recibos/estado/actions");
 const misRecibos = await import("@/app/(app)/mis-recibos/actions");
 const inclusion = await import("@/app/(app)/configuracion/recibos/actions");
+const notificaciones = await import("@/lib/notificaciones/actions");
 const auth = await import("@/lib/auth/actions");
 // CR-9: the one Admin route handler with data (not a Server Action, so not
 // in the inventory; its boundary is checked below, apart from CASOS).
@@ -198,6 +200,18 @@ async function misRecibosSinCambios() {
 const OWNER = "any active role (CR-8: Admins have receipts too) acts here only on their own receipts and signature";
 const firmaFrontera = (empleadoId: string) => `${empleadoId}/1-${randomUUID()}.png`;
 const S = "lib/auth/actions.ts#";
+
+// F3-02: an unread notification of an account outside the fixtures (created
+// in beforeAll, purged in afterAll), the target of the "another account's id"
+// column. It must stay unread after every call.
+const NO = "lib/notificaciones/actions.ts#";
+const PROPIAS = "any active role (Empleado or Admin) acts here only on their own notifications";
+const noErrors = copyNotificaciones.errors;
+let notificacionAjena = "";
+async function notificacionSinCambios() {
+  const { data } = await serviceClient().from("notificaciones").select("leida_en").eq("id", notificacionAjena);
+  expect(data).toEqual([{ leida_en: null }]);
+}
 
 const CASOS: Record<string, Caso> = {
   // /mi-legajo
@@ -725,6 +739,36 @@ const CASOS: Record<string, Caso> = {
     despues: catalogoSinCambios,
   },
 
+  // The bell (F3-02): the caller's own notifications, any active role.
+  [`${NO}marcarNotificacionLeida`]: {
+    clase: "empleado",
+    rechazo: noAutorizado,
+    llamar: () => notificaciones.marcarNotificacionLeida({ id: notificacionAjena }),
+    // An Admin gets no more than an Empleado: another account's is not found.
+    rol: { quien: "admin", esperado: fallo(noErrors.noEncontrada) },
+    ajeno: {
+      llamar: async () => {
+        const resultado = await notificaciones.marcarNotificacionLeida({ id: notificacionAjena });
+        await notificacionSinCambios();
+        return resultado;
+      },
+      esperado: fallo(noErrors.noEncontrada),
+    },
+    invalido: { llamar: () => notificaciones.marcarNotificacionLeida({ id: "x" }), esperado: fallo(noErrors.marcarFallo) },
+    despues: notificacionSinCambios,
+  },
+  [`${NO}marcarTodasNotificacionesLeidas`]: {
+    clase: "empleado",
+    rechazo: noAutorizado,
+    llamar: () => notificaciones.marcarTodasNotificacionesLeidas({}),
+    invalido: {
+      llamar: () => notificaciones.marcarTodasNotificacionesLeidas({ destinatario: notificacionAjena }),
+      esperado: fallo(noErrors.marcarFallo),
+    },
+    noAplica: { rol: PROPIAS, ajeno: "takes no id: it acts on the caller's own notifications, from the session" },
+    despues: notificacionSinCambios,
+  },
+
   // Session and the intentional exceptions (their own describe blocks).
   [`${S}mantenerSesion`]: { clase: "sesion", llamar: () => auth.mantenerSesion() },
   [`${S}login`]: { clase: "publica", llamar: () => auth.login(null, form({})) },
@@ -742,6 +786,7 @@ describe("action boundary matrix (GAP-04)", () => {
   let adminDesactivado: ActorCapturado;
   let forzado: ActorCapturado;
   let adminForzado: ActorCapturado;
+  let notificado: TestUser;
   const semillas = new Map<string, Semilla>();
   const otros: string[] = [];
   let ids: string[] = [];
@@ -776,6 +821,15 @@ describe("action boundary matrix (GAP-04)", () => {
     const reciboId = await nuevoRecibo(service, publicado.id, victima.id, admin.id);
     reciboVictima = { id: reciboId, periodoId: publicado.id };
     reciboVictimaAntes = (await service.from("recibos").select("*").eq("id", reciboId).single()).data;
+    // F3-02: an account with one unread notification.
+    notificado = await createTestUser(service, "frontera-notificado");
+    const creada = await service.rpc("notificacion_crear", {
+      p_destinatario: notificado.id,
+      p_tipo: "comunicado_nuevo",
+      p_entidad: randomUUID(),
+    });
+    if (creada.error) throw new Error(`notification fixture failed: ${creada.error.message}`);
+    notificacionAjena = creada.data;
   }, 120_000);
 
   afterAll(async () => {
@@ -784,6 +838,11 @@ describe("action boundary matrix (GAP-04)", () => {
     await service.from("catalogo_items").delete().like("nombre", `${MARCA_CATALOGO}%`);
     if (periodoFrontera) await service.from("recibo_periodos").delete().eq("id", periodoFrontera);
     if (reciboVictima.id) await borrarReciboYPeriodo(service, reciboVictima.id, reciboVictima.periodoId);
+    // Only the purge removes an account's notifications (F3-02).
+    if (notificado) {
+      await admin.client.rpc("purgar_cuenta", { p_profile_id: notificado.id, p_email_confirmacion: notificado.email });
+      otros.push(notificado.id);
+    }
     await deleteTestUsers(service, [
       ...otros,
       empleado.id,
@@ -817,11 +876,11 @@ describe("action boundary matrix (GAP-04)", () => {
     return resultado;
   }
 
-  it("covers exactly the inventory's actions (57), each with every applicable column or a reason", () => {
+  it("covers exactly the inventory's actions (59), each with every applicable column or a reason", () => {
     const claves = inventarioAcciones()
       .map((accion) => accion.clave)
       .sort();
-    expect(claves).toHaveLength(57);
+    expect(claves).toHaveLength(59);
     expect(Object.keys(CASOS).sort()).toEqual(claves);
     for (const [clave, caso] of Object.entries(CASOS)) {
       if (caso.clase !== "empleado" && caso.clase !== "admin") continue;
@@ -894,7 +953,7 @@ describe("action boundary matrix (GAP-04)", () => {
   // CR-9: GET /recibos/descargar/[periodoId] ("Descargar todos"). Same
   // refused states as the Admin actions, answered as JSON with a status; a
   // refused call reads nothing and changes nothing. Not counted in the
-  // inventory (57): it is a route handler, not a Server Action.
+  // inventory (59): it is a route handler, not a Server Action.
   describe("route handlers (CR-9): GET /recibos/descargar/[periodoId]", () => {
     async function pedir(periodoId: string): Promise<{ status: number; tipo: string | null; cuerpo: unknown }> {
       const respuesta = await descargarZip.GET(new Request(`http://localhost/recibos/descargar/${periodoId}`), {
