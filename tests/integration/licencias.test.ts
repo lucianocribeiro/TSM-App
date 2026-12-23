@@ -5,7 +5,7 @@ import type { Database } from "@/lib/supabase/database.types";
 import { crearDesactivado, fakePdf, type ActorCapturado } from "./actores";
 import { anonClient, createTestUser, deleteTestUsers, serviceClient, type TestUser, type TypedClient } from "./helpers";
 import { LICENCIAS_BUCKET } from "./matriz-acceso";
-import { despejarRetenidos, fakePng } from "./recibos";
+import { despejarRetenidos, fakePng, RECIBOS_BUCKET, subir } from "./recibos";
 
 // F3-03 (licencias) against the local stack: every transition with its
 // history line and notification, every refusal with its code and hint, the
@@ -27,6 +27,7 @@ const ESTADOS: Estado[] = ["pendiente", "comprobante_pedido", "aprobada", "recha
 const service = serviceClient();
 const PERMISO = { code: "42501" };
 const FECHAS = { code: "22023", hint: "fechas_invalidas" };
+const ARCHIVO = { code: "22023", hint: "archivo_inexistente" };
 const MOTIVO = { code: "22023", hint: "motivo_requerido" };
 const SUPERPUESTA = { code: "55000", hint: "licencia_superpuesta" };
 const LIMITE = { code: "55000", hint: "limite_comprobantes" };
@@ -70,6 +71,12 @@ async function pedir(quien: TestUser): Promise<string> {
 const rutaDe = (empleado: string, licencia: string, ext = "pdf") => `${empleado}/${licencia}/${randomUUID()}.${ext}`;
 const registrar = (quien: TestUser, licencia: string, path: string) =>
   quien.client.rpc("licencia_registrar_comprobante", { p_licencia: licencia, p_archivo_path: path });
+// The same, with the file stored first (setup: the service role).
+async function adjuntar(quien: TestUser, licencia: string, path: string) {
+  await subir(service, LICENCIAS_BUCKET, path, fakePdf("comprobante"), "application/pdf");
+  objetos.push(path);
+  return registrar(quien, licencia, path);
+}
 const aprobar = (quien: TestUser, id: string) => quien.client.rpc("licencia_aprobar", { p_licencia: id });
 const rechazar = (quien: TestUser, id: string, motivo = "No corresponde") =>
   quien.client.rpc("licencia_rechazar", { p_licencia: id, p_motivo: motivo });
@@ -379,7 +386,7 @@ describe("licencia_registrar_comprobante", () => {
     const id = await pedir(ana);
     const antes = await foto(id);
     const path = rutaDe(ana.id, id, "jpg");
-    expect((await registrar(ana, id, path)).error).toBeNull();
+    expect((await adjuntar(ana, id, path)).error).toBeNull();
     expect(await foto(id)).toEqual({ ...antes, comprobantes: [{ archivo_path: path, subido_por: ana.id }] });
   });
 
@@ -387,7 +394,7 @@ describe("licencia_registrar_comprobante", () => {
     for (const quien of [ana, adminDos]) {
       const id = await enEstado(quien, "comprobante_pedido");
       const antes = await foto(id);
-      expect((await registrar(quien, id, rutaDe(quien.id, id))).error).toBeNull();
+      expect((await adjuntar(quien, id, rutaDe(quien.id, id))).error).toBeNull();
       const despues = await foto(id);
       expect(despues.licencia.estado).toBe("pendiente");
       expect(despues.historial).toEqual([
@@ -405,7 +412,7 @@ describe("licencia_registrar_comprobante", () => {
     const antes = await foto(id);
     if (abierta || estado === "aprobada") {
       const path = rutaDe(ana.id, id);
-      expect((await registrar(admin, id, path)).error).toBeNull();
+      expect((await adjuntar(admin, id, path)).error).toBeNull();
       expect(await foto(id)).toEqual({ ...antes, comprobantes: [{ archivo_path: path, subido_por: admin.id }] });
     } else {
       await rechazado(id, () => registrar(admin, id, rutaDe(ana.id, id)), ESTADO);
@@ -424,14 +431,38 @@ describe("licencia_registrar_comprobante", () => {
       `${ana.id}/${id}/../${randomUUID()}.pdf`,
       "",
     ]) {
-      await rechazado(id, () => registrar(ana, id, path), { code: "22023" }, path);
+      await rechazado(id, () => registrar(ana, id, path), { code: "22023", hint: null }, path);
+    }
+  });
+
+  it("refuses a well-formed path with no stored file, for the owner and an Admin, and changes nothing", async () => {
+    for (const estado of ["pendiente", "comprobante_pedido"] as const) {
+      const id = await enEstado(ana, estado);
+      const path = rutaDe(ana.id, id);
+      // Another file of the same leave, and the same name in another bucket,
+      // do not count.
+      objetos.push(rutaDe(ana.id, id));
+      await subir(service, LICENCIAS_BUCKET, objetos.at(-1)!, fakePdf("otro"), "application/pdf");
+      await subir(service, RECIBOS_BUCKET, path, fakePdf("otro bucket"), "application/pdf");
+      try {
+        await rechazado(id, () => registrar(ana, id, path), ARCHIVO, estado);
+        await rechazado(id, () => registrar(admin, id, path), ARCHIVO, estado);
+      } finally {
+        await service.storage.from(RECIBOS_BUCKET).remove([path]);
+      }
+      expect((await licencia(id)).estado).toBe(estado);
+
+      // Once stored, it is registered as usual.
+      expect((await adjuntar(ana, id, path)).error).toBeNull();
+      expect(await comprobantes(id)).toEqual([{ archivo_path: path, subido_por: ana.id }]);
+      expect((await licencia(id)).estado).toBe("pendiente");
     }
   });
 
   it("takes 5 proofs and refuses the sixth, whoever attaches it", async () => {
     const id = await pedir(ana);
     // At the same time: the count is taken under the lock.
-    const respuestas = await Promise.all(Array.from({ length: 7 }, () => registrar(ana, id, rutaDe(ana.id, id))));
+    const respuestas = await Promise.all(Array.from({ length: 7 }, () => adjuntar(ana, id, rutaDe(ana.id, id))));
     expect(respuestas.filter((r) => r.error === null)).toHaveLength(5);
     await rechazado(id, () => registrar(ana, id, rutaDe(ana.id, id)), LIMITE);
     await rechazado(id, () => registrar(admin, id, rutaDe(ana.id, id)), LIMITE);
@@ -442,7 +473,7 @@ describe("isolation", () => {
   it("an Empleado reads their own leaves, proofs and history only; an Admin every one; deactivated and anon none", async () => {
     const deAna = await enEstado(ana, "rechazada");
     const abierta = await pedir(ana);
-    expect((await registrar(ana, abierta, rutaDe(ana.id, abierta))).error).toBeNull();
+    expect((await adjuntar(ana, abierta, rutaDe(ana.id, abierta))).error).toBeNull();
     const deBeto = await pedir(beto);
     const deInactivo = await service
       .from("licencias")
@@ -477,7 +508,7 @@ describe("isolation", () => {
 
   it("the triggers refuse, for the service role too, any direct change and any delete", async () => {
     const id = await pedir(ana);
-    expect((await registrar(ana, id, rutaDe(ana.id, id))).error).toBeNull();
+    expect((await adjuntar(ana, id, rutaDe(ana.id, id))).error).toBeNull();
     const cambiar = (valores: Database["public"]["Tables"]["licencias"]["Update"]) =>
       service.from("licencias").update(valores).eq("id", id);
     for (const valores of [

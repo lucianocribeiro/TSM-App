@@ -90,7 +90,7 @@ Every change goes through a database function. Each creation and each change of 
 
 ### 3.6 Proofs (comprobantes)
 - Up to 5 per leave (`limite_comprobantes`), PDF, JPG or PNG, up to 10 MB each, in the private bucket `licencias`: `<empleado_id>/<licencia_id>/<uuid>.<ext>`.
-- Order: the leave exists, the file is uploaded with the caller's own session, then it is registered. Until it is registered, its owner cannot read it.
+- Order: the leave exists, the file is uploaded with the caller's own session, then it is registered. The database refuses to register a file that is not stored (`archivo_inexistente`), for the owner and for an Admin, and nothing changes: a request for a proof is only answered with a real file. Until it is registered, its owner cannot read it.
 - A proof is never overwritten or deleted. Files are read through 5-minute signed URLs.
 
 ### 3.7 Who can do what
@@ -100,7 +100,6 @@ Every change goes through a database function. Each creation and each change of 
 **For F3-04 and F3-05:**
 - An Admin reads every leave under RLS, so **every read of the employee's side filters by `empleado_id = caller` too**. Otherwise an Admin would see everyone's in «Mis licencias».
 - F3-04 adds the sweep of orphan files of the `licencias` bucket, with the upload from the app. The bucket has no DELETE policy and the owner cannot read an unregistered file, so the sweep cannot run with the owner's session, as the legajo one does: F3-04 defines how it runs.
-- The upload checks that the stored file exists before registering it; the database does not.
 
 ## 4. Comunicados internos (Luciano's decisions)
 

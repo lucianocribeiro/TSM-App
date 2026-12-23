@@ -17,6 +17,7 @@
 --
 -- New typed refusals (HINT):
 --   fechas_invalidas         22023  a date is missing or not finite, or hasta < desde
+--   archivo_inexistente      22023  the proof's file is not in the bucket
 --   motivo_requerido         22023  the Admin's reason is missing or blank
 --   licencia_superpuesta     55000  overlaps another open or approved leave of the account
 --   limite_comprobantes      55000  the leave already has 5 proofs
@@ -555,6 +556,13 @@ begin
   if (select pg_catalog.count(*) from public.licencia_comprobantes as c where c.licencia_id = p_licencia) >= 5 then
     raise exception 'The leave already has 5 proofs'
       using errcode = '55000', hint = 'limite_comprobantes';
+  end if;
+  -- Without this, a path with no file would answer a request for a proof.
+  if not exists (
+    select 1 from storage.objects as o
+    where o.bucket_id = 'licencias' and o.name = p_archivo_path
+  ) then
+    raise exception 'The file is not stored' using errcode = '22023', hint = 'archivo_inexistente';
   end if;
 
   insert into public.licencia_comprobantes (licencia_id, archivo_path, subido_por)
