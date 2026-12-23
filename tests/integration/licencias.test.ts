@@ -248,10 +248,11 @@ describe("overlap", () => {
 
   it("simultaneous overlapping requests: only one gets in", async () => {
     const cuenta = await usuario("lic-simultanea");
+    // Every two ranges share a day, so one gets in whatever the order.
     const respuestas = await Promise.all([
       ...Array.from({ length: 4 }, () => pedirEn(cuenta, "2028-06-01", "2028-06-05")),
       cargar(admin, cuenta.id, "2028-06-05", "2028-06-08"),
-      cargar(adminDos, cuenta.id, "2028-06-01"),
+      cargar(adminDos, cuenta.id, "2028-06-01", "2028-06-08"),
     ]);
     expect(respuestas.filter((r) => r.error === null)).toHaveLength(1);
     for (const r of respuestas) if (r.error) expect(r.error).toMatchObject(SUPERPUESTA);
@@ -593,6 +594,17 @@ describe("the licencias bucket", () => {
     for (const [etiqueta, c, path, permitido] of casos) {
       expect((await subirComo(c, path)).error === null, etiqueta).toBe(permitido);
     }
+  });
+
+  it("an Admin uploads and registers a proof on someone else's leave in comprobante_pedido, which stays there", async () => {
+    const id = await enEstado(ana, "comprobante_pedido");
+    const antes = await foto(id);
+    const path = rutaDe(ana.id, id);
+    expect((await subirComo(admin.client, path)).error).toBeNull();
+    expect((await registrar(admin, id, path)).error).toBeNull();
+    // Only the owner's proof sends it back to pendiente.
+    expect(antes.licencia.estado).toBe("comprobante_pedido");
+    expect(await foto(id)).toEqual({ ...antes, comprobantes: [{ archivo_path: path, subido_por: admin.id }] });
   });
 });
 
