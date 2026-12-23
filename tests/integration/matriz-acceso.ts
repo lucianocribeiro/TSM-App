@@ -116,6 +116,20 @@ function historialInclusionPermanente(service: TypedClient, titular: string): Pr
   return hecho;
 }
 
+// F3-02: one notification per titular for the matrix (no role can delete it:
+// kept), written with the service role.
+const notificacionesMatriz = new Map<string, Promise<string>>();
+function notificacionPermanente(service: TypedClient, titular: string): Promise<string> {
+  let hecho = notificacionesMatriz.get(titular);
+  if (!hecho) {
+    hecho = primera(service.from("notificaciones").insert({ destinatario_id: titular, tipo: "comunicado_nuevo" }).select("id")).then(
+      (fila) => fila.id,
+    );
+    notificacionesMatriz.set(titular, hecho);
+  }
+  return hecho;
+}
+
 const P = "permitido";
 const V = "sin-filas";
 const N = "denegado";
@@ -850,6 +864,28 @@ export const TABLAS: Record<
       admin: e(P, N, N, N),
       ...inactivo(e(V, N, N, N)),
       "cambio-forzado-propio": e(V, N, N, N),
+    },
+  },
+
+  // F3-02: each account reads only its own notifications, an Admin included
+  // (unlike every other table); the functions write them.
+  notificaciones: {
+    preparar: async (service, titular) => ({ id: await notificacionPermanente(service, titular.id) }),
+    estado: (service, titular) => filas(service.from("notificaciones").select("*").eq("destinatario_id", titular.id).order("id")),
+    ops: {
+      select: (c, _l, _t, o) => r(c.from("notificaciones").select("id").eq("id", o.id)),
+      insert: (c, _l, t) => r(c.from("notificaciones").insert({ destinatario_id: t.id, tipo: "comunicado_nuevo" }).select("id")),
+      update: (c, _l, _t, o) => r(c.from("notificaciones").update({ leida_en: new Date().toISOString() }).eq("id", o.id).select("id")),
+      delete: (c, _l, _t, o) => r(c.from("notificaciones").delete().eq("id", o.id).select("id")),
+    },
+    limpiar: async () => undefined,
+    esperado: {
+      anon: e(N, N, N, N),
+      "empleado-propio": e(P, N, N, N),
+      "empleado-ajeno": e(V, N, N, N),
+      admin: e(V, N, N, N),
+      ...inactivo(e(V, N, N, N)),
+      "cambio-forzado-propio": e(P, N, N, N),
     },
   },
 

@@ -1,28 +1,36 @@
-import Link from "next/link";
+import type { Ref } from "react";
 import { cx } from "./cx";
 
 export type BellLinkProps = {
-  href: string;
-  // Accessible name, with the exact count.
+  // Accessible name, with the exact counts.
   label: string;
   // Badge text ("3", "9+"); no badge when null.
   badge: string | null;
-  onClick?: () => void;
+  // Whether the panel it controls is open, and the panel's id.
+  expanded: boolean;
+  controls: string;
+  onClick: () => void;
+  ref?: Ref<HTMLButtonElement>;
   className?: string;
 };
 
-// A bell icon that links somewhere, with an optional count badge. Neutral
-// (ink) with no badge; accent badge when there is something to see.
-export function BellLink({ href, label, badge, onClick, className }: BellLinkProps) {
+// The bell: a button that opens a panel (F3-02; a link before), with an
+// optional count badge. Neutral (ink) with no badge; accent badge when there
+// is something to see.
+export function BellLink({ label, badge, expanded, controls, onClick, ref, className }: BellLinkProps) {
   return (
-    <Link
-      href={href}
+    <button
+      ref={ref}
+      type="button"
       aria-label={label}
       title={label}
+      aria-haspopup="dialog"
+      aria-expanded={expanded}
+      aria-controls={expanded ? controls : undefined}
       onClick={onClick}
       data-testid="campana"
       className={cx(
-        "relative inline-flex size-9 items-center justify-center rounded-md border border-line text-rail-ink no-underline transition-colors hover:border-accent hover:text-accent-deep",
+        "relative inline-flex size-9 cursor-pointer items-center justify-center rounded-md border border-line text-rail-ink transition-colors hover:border-accent hover:text-accent-deep",
         className,
       )}
     >
@@ -38,6 +46,6 @@ export function BellLink({ href, label, badge, onClick, className }: BellLinkPro
           {badge}
         </span>
       ) : null}
-    </Link>
+    </button>
   );
 }

@@ -7,6 +7,7 @@ import { getSessionUser } from "@/lib/auth/session";
 import { copy } from "@/lib/copy/es-AR";
 import { MENU_COOKIE, parseEstadoMenu } from "@/lib/nav/menu";
 import { getNavItems } from "@/lib/nav/nav";
+import { cargarNotificaciones } from "@/lib/notificaciones/datos";
 import { cuentaExcluida } from "@/lib/recibos/exclusiones";
 import { contarMisPendientes } from "@/lib/recibos/mis-recibos-datos";
 import { createClient } from "@/lib/supabase/server";
@@ -46,19 +47,30 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const cookieStore = await cookies();
   const theme = parseTheme(cookieStore.get(THEME_COOKIE)?.value);
   const menu = parseEstadoMenu(cookieStore.get(MENU_COOKIE)?.value);
-  // The approvals bell: an active Admin past the forced password change only.
-  // pendientes_admin() refuses anyone else, so the count never reaches them.
-  const conBell = user.role === "admin" && cuenta.estadoCuenta === "activa" && !cuenta.debeCambiarPassword;
-  const pendientes = conBell ? ((await contarPendientes()) ?? 0) : null;
-  // The Mis Recibos counter (RF-23): any active account past the forced
-  // password change (CR-8: Admins have receipts too); the count is the
-  // caller's own (the function filters by auth.uid()).
-  // CR-10: an account excluded from payslips has no Mis Recibos item and no
-  // count (its own exclusion row, under RLS; a failed read keeps the item).
+  // Active and past the forced password change: nothing below is read for
+  // anyone else.
   const activaSinCambio = cuenta.estadoCuenta === "activa" && !cuenta.debeCambiarPassword;
-  const excluida = activaSinCambio ? (await cuentaExcluida(await createClient(), user.id)) === true : false;
-  const conRecibos = activaSinCambio && !excluida;
-  const misRecibosPendientes = conRecibos ? await contarMisPendientes(await createClient()) : 0;
+  const supabase = await createClient();
+  // The Mis Recibos counter (RF-23): CR-8, Admins have receipts too; the
+  // count is the caller's own (the function filters by auth.uid()).
+  // CR-10: an account excluded from payslips has no Mis Recibos item and no
+  // count (its own exclusion row, under RLS; a failed read keeps the item), so
+  // the count waits for the exclusion.
+  async function leerMisRecibos(yo: string): Promise<{ excluida: boolean; misRecibosPendientes: number }> {
+    if (!activaSinCambio) return { excluida: false, misRecibosPendientes: 0 };
+    if ((await cuentaExcluida(supabase, yo)) === true) return { excluida: true, misRecibosPendientes: 0 };
+    return { excluida: false, misRecibosPendientes: await contarMisPendientes(supabase) };
+  }
+  // The three reads do not depend on each other and run together.
+  const [pendientes, { excluida, misRecibosPendientes }, notificaciones] = await Promise.all([
+    // The approvals count of the bell, for an Admin. pendientes_admin()
+    // refuses anyone else, so the count never reaches them.
+    activaSinCambio && user.role === "admin" ? contarPendientes().then((total) => total ?? 0) : null,
+    leerMisRecibos(user.id),
+    // The bell (F3-02): the caller's own notifications. A failed read, thrown
+    // or not, leaves the bell without them and never stops the page.
+    activaSinCambio ? cargarNotificaciones(supabase, user.id).catch(() => null) : null,
+  ]);
 
   return (
     <AppShell
@@ -69,6 +81,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       roleLabel={copy.auth.roles[user.role]}
       initialTheme={theme}
       initialMenu={menu}
+      conCampana={activaSinCambio}
+      notificaciones={notificaciones}
       pendientes={pendientes}
       cambioPendiente={cuenta.debeCambiarPassword}
     >

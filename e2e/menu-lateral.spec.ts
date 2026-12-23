@@ -105,7 +105,7 @@ test("below 900px: the logo at the left of the top bar, and the hamburger, at it
 });
 
 // The top right corner, at every width, left to right: the theme switch
-// (icon only), the bell (Admin only), the account (email and role) and, below
+// (icon only), the bell (every active account, F3-02), the account (email and role) and, below
 // 900px, the menu button at the right end. None of them is in the side menu.
 for (const { ancho, alto } of [
   { ancho: 1280, alto: 800 },
@@ -163,14 +163,14 @@ for (const { ancho, alto } of [
   });
 }
 
-// The Empleado sees no bell; the account sits alone in the same corner. With
+// An Empleado has the bell too (F3-02), in the same place. With
 // a long email (the e2e accounts' are well over 40 characters), the email is
 // truncated with an ellipsis at 390px and the page does not scroll sideways.
 for (const { ancho, alto } of [
   { ancho: 1280, alto: 800 },
   { ancho: 390, alto: 844 },
 ]) {
-  test(`${ancho}px: an Empleado's account is at the top right with no bell; a long email is truncated`, async ({ page }) => {
+  test(`${ancho}px: an Empleado's account is at the top right, after the bell; a long email is truncated`, async ({ page }) => {
     await page.setViewportSize({ width: ancho, height: alto });
     const user = await usuario("menu-cuenta-con-un-email-bastante-largo");
     expect(user.email.length).toBeGreaterThanOrEqual(40);
@@ -180,11 +180,14 @@ for (const { ancho, alto } of [
     await expect(cuenta).toBeVisible();
     await expect(cuenta).toHaveAttribute("title", user.email);
     await expect(cuenta.getByText(copy.auth.roles.empleado, { exact: true })).toBeVisible();
-    await expect(page.getByTestId("campana")).toHaveCount(0);
+    const campana = page.getByTestId("campana").filter({ visible: true });
+    await expect(campana).toHaveCount(1);
     const a = (await cuenta.boundingBox())!;
     expect(a.y).toBeLessThan(20);
     const t = (await page.getByRole("button", { name: copy.theme.toDark }).boundingBox())!;
-    expect(t.x + t.width).toBeLessThanOrEqual(a.x);
+    const c = (await campana.boundingBox())!;
+    expect(t.x + t.width).toBeLessThanOrEqual(c.x);
+    expect(c.x + c.width).toBeLessThanOrEqual(a.x);
     await expect(page.locator("aside#app-sidebar").getByTestId("user-email")).toHaveCount(0);
 
     const email = page.getByTestId("user-email");

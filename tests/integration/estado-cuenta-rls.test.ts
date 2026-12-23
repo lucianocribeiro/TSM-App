@@ -256,6 +256,15 @@ describe("account state at the database (GAP-01)", () => {
       },
       // F2-02: the Mis Recibos counter; recibos-rls.test.ts gives the caller a pending receipt.
       mis_recibos_pendientes_count: { esperado: "cero", llamar: (c) => c.rpc("mis_recibos_pendientes_count") },
+      // F3-02: nobody signed in may execute it (other functions call it).
+      notificacion_crear: {
+        esperado: "42501",
+        llamar: (c, x) =>
+          c.rpc("notificacion_crear", { p_destinatario: x.victima.id, p_tipo: "comunicado_nuevo", p_entidad: randomUUID() }),
+      },
+      // F3-02: both check for an active account first.
+      notificacion_marcar_leida: { esperado: "42501", llamar: (c) => c.rpc("notificacion_marcar_leida", { p_id: randomUUID() }) },
+      notificaciones_marcar_todas_leidas: { esperado: "42501", llamar: (c) => c.rpc("notificaciones_marcar_todas_leidas") },
       pendientes_admin: { esperado: "42501", llamar: (c) => c.rpc("pendientes_admin") },
       purgar_cuenta: {
         esperado: "42501",

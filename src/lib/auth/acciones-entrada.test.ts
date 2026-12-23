@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { copy } from "@/lib/copy/es-AR";
 import { copyMisRecibos } from "@/lib/copy/mis-recibos";
+import { copyNotificaciones } from "@/lib/copy/notificaciones";
 import { copyRecibos } from "@/lib/copy/recibos";
 import { inventarioAcciones } from "./acciones-inventario.test-helpers";
 
@@ -103,6 +104,7 @@ const recibos = await import("@/app/(app)/recibos/actions");
 const estadoFirmas = await import("@/app/(app)/recibos/estado/actions");
 const misRecibos = await import("@/app/(app)/mis-recibos/actions");
 const inclusion = await import("@/app/(app)/configuracion/recibos/actions");
+const notificaciones = await import("@/lib/notificaciones/actions");
 const auth = await import("./actions");
 
 let errorLog: ReturnType<typeof vi.spyOn>;
@@ -209,6 +211,7 @@ const e = {
   recibosVer: copyRecibos.errors.verFallo,
   recibosQuitar: copyRecibos.errors.quitarFallo,
   recibosInclusion: copyRecibos.inclusion.errors.cambioFallo,
+  notificaciones: copyNotificaciones.errors.marcarFallo,
   estadoVer: copyRecibos.estado.errors.verFallo,
   estadoFirma: copyRecibos.estado.errors.firmaFallo,
   misFirma: copyMisRecibos.errors.firmaFallo,
@@ -439,6 +442,10 @@ const CASOS: Caso[] = [
   caso("app/(app)/mis-recibos/actions.ts#obtenerUrlMiFirma", "empleado", misRecibos.obtenerUrlMiFirma, {}, [{ extra: 1 }, { empleadoId: ID }, { version: 0 }], e.misAccion),
   caso("app/(app)/mis-recibos/actions.ts#firmarRecibo", "empleado", misRecibos.firmarRecibo, { reciboId: ID }, [...raiz({ reciboId: ID }), { reciboId: ID, firmadoAt: "2026-01-01T00:00:00Z" }], e.misFirmar),
 
+  // The bell (F3-02)
+  caso("lib/notificaciones/actions.ts#marcarNotificacionLeida", "empleado", notificaciones.marcarNotificacionLeida, { id: ID }, [...raiz({ id: ID }), { id: ID, leida_en: "2026-01-01T00:00:00Z" }], e.notificaciones),
+  caso("lib/notificaciones/actions.ts#marcarTodasNotificacionesLeidas", "empleado", notificaciones.marcarTodasNotificacionesLeidas, {}, [...raiz({}), { destinatario_id: ID }], e.notificaciones),
+
   // Sign-in and password (FormData: the form's own fields only)
   caso(
     "lib/auth/actions.ts#login",
@@ -487,7 +494,7 @@ describe("strict inputs", () => {
     const claves = [...CASOS.map((c) => c.clave), ...EXENTAS].sort();
     expect(new Set(claves).size).toBe(claves.length);
     expect(claves).toEqual(inventario);
-    expect(inventario).toHaveLength(57);
+    expect(inventario).toHaveLength(59);
   });
 
   describe.each(CASOS.map((c) => [c.clave, c] as const))("%s", (_clave, c) => {
