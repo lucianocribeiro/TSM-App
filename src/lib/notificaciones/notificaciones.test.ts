@@ -20,7 +20,7 @@ describe("bell label", () => {
   });
 
   it("an Admin's: the pending approvals, then the unread count", () => {
-    expect(etiquetaNotificaciones(3, 12)).toBe("Aprobaciones: 12 pendientes. Notificaciones: 3 sin leer");
+    expect(etiquetaNotificaciones(3, 12)).toBe("Aprobaciones: 12 para resolver. Notificaciones: 3 sin leer");
     expect(etiquetaNotificaciones(1, 0)).toBe(`${copy.campana.sinPendientes}. Notificaciones: 1 sin leer`);
   });
 });

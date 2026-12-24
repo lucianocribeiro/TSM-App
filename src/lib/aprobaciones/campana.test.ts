@@ -19,7 +19,8 @@ describe("bell", () => {
   });
 
   it("names the exact count for assistive technology", () => {
-    expect(etiquetaCampana(0)).toBe(copy.campana.sinPendientes);
-    expect(etiquetaCampana(12)).toBe("Aprobaciones: 12 pendientes");
+    expect(etiquetaCampana(0)).toBe("Aprobaciones: no hay nada para resolver");
+    expect(etiquetaCampana(1)).toBe("Aprobaciones: 1 para resolver");
+    expect(etiquetaCampana(12)).toBe("Aprobaciones: 12 para resolver");
   });
 });
