@@ -216,8 +216,11 @@ test("at 390px the inbox is a list of cards, with nothing to scroll sideways (CR
   await expect(licencia).toContainText("10/03/2027 – 12/03/2027 · 3 días");
   for (const tarjeta of await suyas.all()) {
     for (const parte of [estado(tarjeta), tarjeta.getByRole("link", { name: copy.aprobaciones.bandeja.revisar })]) {
-      await parte.scrollIntoViewIfNeeded();
-      await expect(parte).toBeInViewport({ ratio: 1 });
+      // Whole within the width: nothing to scroll sideways to see it.
+      await expect(parte).toBeVisible();
+      const caja = (await parte.boundingBox())!;
+      expect(caja.x).toBeGreaterThanOrEqual(0);
+      expect(caja.x + caja.width).toBeLessThanOrEqual(390);
     }
     await expect(estado(tarjeta)).toHaveText(l.estados.pendiente);
   }
