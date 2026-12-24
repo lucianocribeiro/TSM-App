@@ -5,7 +5,7 @@ import { copyNotificaciones } from "../src/lib/copy/notificaciones";
 import type { Database } from "../src/lib/supabase/database.types";
 import { THEME_COOKIE } from "../src/lib/theme/theme";
 import { empleadoCompleto, registro, solicitudPendiente } from "./datos";
-import { loginAs, SCREENSHOT_DIR } from "./helpers";
+import { loginAs, mainNav, SCREENSHOT_DIR } from "./helpers";
 import { assertNoSecretOnPage } from "./secrets";
 import { createE2EUser, deleteE2EUser, localServiceClient, seedAdminClient } from "./service";
 
@@ -160,6 +160,27 @@ test("the empty state, the keyboard, and closing the panel", async ({ page }) =>
   await expect(panel(page)).toHaveCount(0);
 });
 
+test("the count follows the navigation, without opening the panel (F3-05)", async ({ page }) => {
+  const user = await cuenta("notif-navegar");
+  await loginAs(page, user);
+  await expect(conteo(page)).toHaveCount(0);
+  const ir = (nombreLink: string) => mainNav(page).getByRole("link", { name: nombreLink, exact: true }).click();
+
+  await sembrar(user.id, [["comunicado_nuevo", 0, false], ["licencia_aprobada", 0, false]]);
+  await ir(copy.nav.misLicencias);
+  await expect(page).toHaveURL(/\/mis-licencias$/);
+  await expect(conteo(page)).toHaveText("2");
+  await expect(campana(page)).toHaveAccessibleName(nombre(2));
+
+  // Read somewhere else.
+  const leidas = await localServiceClient().from("notificaciones").update({ leida_en: new Date().toISOString() }).eq("destinatario_id", user.id);
+  expect(leidas.error).toBeNull();
+  await ir(copy.nav.miLegajo);
+  await expect(page).toHaveURL(/\/mi-legajo$/);
+  await expect(conteo(page)).toHaveCount(0);
+  await expect(panel(page)).toHaveCount(0);
+});
+
 test("an Admin: the approvals as before, plus their own notifications only", async ({ page }) => {
   const admin = await cuenta("notif-admin", "admin");
   const otro = await cuenta("notif-ajeno");
@@ -175,8 +196,9 @@ test("an Admin: the approvals as before, plus their own notifications only", asy
   await expect(items(page)).toHaveCount(1);
   await expect(page.getByTestId("campana-aprobaciones")).toHaveText(/^Aprobaciones: \d+ pendientes$/);
 
+  // Seeded with no leave: its page is the inbox, on its leaves (F3-05).
   await items(page).click();
-  await expect(page).toHaveURL(/\/aprobaciones$/);
+  await expect(page).toHaveURL(/\/aprobaciones\?tipo=licencias$/);
   await expect(campana(page)).toHaveAccessibleName(/Notificaciones: 0 sin leer$/);
   expect(await sinLeer(admin.id)).toBe(0);
   expect(await sinLeer(otro.id)).toBe(1);

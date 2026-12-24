@@ -20,14 +20,15 @@ export type NotificacionesPropias = { items: Notificacion[]; noLeidas: number };
 export const MAXIMO_LISTADO = 20;
 
 // Where each type leads: a leave's owner to its detail (F3-04), or to their
-// list if the notification names no leave. F3-05 and F3-08 update the other
-// two (PRD Fase 3 §5).
+// list if the notification names no leave; an Admin to the request in
+// Aprobaciones, or to its leaves (F3-05). F3-08 updates the last one (PRD
+// Fase 3 §5).
 const MIS_LICENCIAS_PATH = "/mis-licencias";
 const miLicencia = (entidadId: string | null) => (entidadId ? `${MIS_LICENCIAS_PATH}/${entidadId}` : MIS_LICENCIAS_PATH);
 
 const DESTINOS: Record<NotificacionTipo, (entidadId: string | null) => string> = {
   // Admins only.
-  licencia_pendiente: () => "/aprobaciones",
+  licencia_pendiente: (entidadId) => (entidadId ? `/aprobaciones/licencias/${entidadId}` : "/aprobaciones?tipo=licencias"),
   licencia_aprobada: miLicencia,
   licencia_rechazada: miLicencia,
   licencia_comprobante_pedido: miLicencia,

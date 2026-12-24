@@ -13,6 +13,7 @@ import type { ResumenDocumento } from "@/lib/documentos/resumen";
 import { grupoBloqueado } from "@/lib/legajo/bloqueo";
 import { GRUPOS_EDITABLES, type GrupoEditable } from "@/lib/legajo/grupos";
 import type { ActualLaboral, DatoLaboral, FormLaboral } from "@/lib/legajo/laborales";
+import type { LicenciaLegajo } from "@/lib/licencias/admin/tipos";
 import type { SolicitudActual } from "@/lib/legajo/mi-legajo";
 import type { Database } from "@/lib/supabase/database.types";
 import { DocumentosSection, type AccionesDocumentos } from "../../mi-legajo/DocumentosSection";
@@ -27,6 +28,7 @@ import {
 } from "../actions";
 import { GrupoLaboralPanel } from "./GrupoLaboralPanel";
 import { HistorialDocumentos } from "./HistorialDocumentos";
+import { LicenciasSection } from "./LicenciasSection";
 
 const t = copy.legajos;
 
@@ -46,6 +48,8 @@ type LegajoAdminScreenProps = {
   documentos: ResumenDocumento[];
   // Replaced versions, by type (Admin only).
   historial: HistorialTipo[];
+  // Null: they could not be read.
+  licencias: LicenciaLegajo[] | null;
 };
 
 export function LegajoAdminScreen({
@@ -61,6 +65,7 @@ export function LegajoAdminScreen({
   items,
   documentos,
   historial,
+  licencias,
 }: LegajoAdminScreenProps) {
   const [aviso, setAviso] = useState<string | null>(null);
 
@@ -155,6 +160,8 @@ export function LegajoAdminScreen({
         />
 
         <HistorialDocumentos historial={historial} descargar={accionesDocumentos.descargar} />
+
+        <LicenciasSection profileId={profileId} licencias={licencias} propio={propio} activa={estadoCuenta === "activa"} />
       </div>
     </>
   );

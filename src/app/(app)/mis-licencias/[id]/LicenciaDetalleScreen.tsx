@@ -12,6 +12,7 @@ import { Panel } from "@/components/ui/Panel";
 import { copyLicencias } from "@/lib/copy/licencias";
 import { formatCopy } from "@/lib/copy/format";
 import { formatearFechaHora } from "@/lib/format/fecha";
+import { ACCEPT } from "@/lib/licencias/navegador";
 import { subirComprobante } from "@/lib/licencias/subida";
 import { estaAbierta, MAX_COMPROBANTES, type LicenciaDetalle } from "@/lib/licencias/tipos";
 import { validarArchivo } from "@/lib/licencias/validacion";
@@ -19,7 +20,7 @@ import { textoDias, textoRango } from "@/lib/licencias/vista";
 import { abrirEnPestana } from "@/lib/recibos/pestana";
 import { cancelarLicencia, verComprobanteLicencia } from "../actions";
 import { EstadoLicencia } from "../EstadoLicencia";
-import { ACCEPT, PASOS_SUBIDA } from "../subida-navegador";
+import { PASOS_SUBIDA } from "../subida-navegador";
 
 const t = copyLicencias;
 const d = copyLicencias.detalle;

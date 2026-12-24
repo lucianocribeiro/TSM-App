@@ -35,6 +35,7 @@ export const RUTAS = [
   { patron: "/aprobaciones", clase: "admin" },
   { patron: "/aprobaciones/solicitudes/[id]", clase: "admin" },
   { patron: "/aprobaciones/documentos/[id]", clase: "admin" },
+  { patron: "/aprobaciones/licencias/[id]", clase: "admin" },
   { patron: "/configuracion", clase: "admin" },
   { patron: "/configuracion/historial", clase: "admin" },
   // CR-10: who receives payslips.

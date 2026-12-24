@@ -1,14 +1,14 @@
-# PRD Fase 3 v0.4 — Licencias, comunicados y cierre de producción
+# PRD Fase 3 v0.5 — Licencias, comunicados y cierre de producción
 
 | Field | Value |
 |---|---|
 | Project | APP - TSM — Portal "Mi TSM" (Tecno San Martín) |
 | Phase | Fase 3 |
-| Status | Draft (v0.4), created by `TSM-F3-02`, pieces described by `TSM-F3-02-FIX-01`, licencias in detail by `TSM-F3-03`, Mis licencias by `TSM-F3-04` |
-| Sources | Prompts `TSM-F3-02` (Luciano's decisions for the phase), `TSM-F3-02-FIX-01` (the pieces) `TSM-F3-03` (licencias) and `TSM-F3-04` (Mis licencias), PRD Fase 2 v1.5, Constitution v0.20 |
-| Date | 23/12/2026 |
+| Status | Draft (v0.5), created by `TSM-F3-02`, pieces described by `TSM-F3-02-FIX-01`, licencias in detail by `TSM-F3-03`, Mis licencias by `TSM-F3-04`, the Admin's side by `TSM-F3-05` |
+| Sources | Prompts `TSM-F3-02` (Luciano's decisions for the phase), `TSM-F3-02-FIX-01` (the pieces) `TSM-F3-03` (licencias), `TSM-F3-04` (Mis licencias) and `TSM-F3-05` (the Admin's side), PRD Fase 2 v1.5, Constitution v0.20 |
+| Date | 24/12/2026 |
 
-Change log: v0.4 — F3-04 in detail (§3.8): screens, upload flow, messages, sweep and the policies for unregistered files; the destinations of the owner's leave notifications (TSM-F3-04). v0.3 — F3-03 in detail (§3.3 to §3.7): states and transitions, who can do what, notes and reasons, proofs, overlap, notifications and purge; Luciano's decisions on cancelling with a proof requested, the optional note and the mandatory reason; what F3-04 and F3-05 must keep (TSM-F3-03). v0.2 — the pieces F3-03 to F3-09 and F3-12 to F3-14 described (§2), no decision changed (TSM-F3-02-FIX-01). v0.1 — first draft: objective, pieces, Luciano's decisions on licencias, aprobación, comunicados, retención and notificaciones; the notifications infrastructure in detail (F3-02).
+Change log: v0.5 — F3-05 in detail (§3.9): the inbox with its filter and count, the Admin's detail, the legajo section and its form, and the Admin's sweep; Luciano's decision that entering a leave for someone lives in that person's legajo; the bell's counts follow the navigation (RF-36) and `licencia_pendiente` leads to the request (TSM-F3-05). v0.4 — F3-04 in detail (§3.8): screens, upload flow, messages, sweep and the policies for unregistered files; the destinations of the owner's leave notifications (TSM-F3-04). v0.3 — F3-03 in detail (§3.3 to §3.7): states and transitions, who can do what, notes and reasons, proofs, overlap, notifications and purge; Luciano's decisions on cancelling with a proof requested, the optional note and the mandatory reason; what F3-04 and F3-05 must keep (TSM-F3-03). v0.2 — the pieces F3-03 to F3-09 and F3-12 to F3-14 described (§2), no decision changed (TSM-F3-02-FIX-01). v0.1 — first draft: objective, pieces, Luciano's decisions on licencias, aprobación, comunicados, retención and notificaciones; the notifications infrastructure in detail (F3-02).
 
 ---
 
@@ -27,8 +27,8 @@ In-app notifications (F3-02) serve the first two.
 | F3-01 | Email | **Out of the phase** (Luciano, 24/11/2026). No email of any kind in Fase 3 |
 | F3-02 | In-app notifications: table, functions, bell for every active account (§5). F3-03 creates the first ones | Done |
 | F3-03 | **Esquema de licencias:** leave types, requests, states (pendiente, comprobante pedido, aprobado, rechazado, cancelado), private bucket for the proofs, functions to ask, cancel, attach a proof, approve, reject, ask for a proof and enter a leave as Admin, and the notifications they create. Typed refusal in `purgar_cuenta` for the new tables (§3.3 to §3.7) | Done |
-| F3-04 | **Empleado:** ask for a leave with an optional proof, attach it later while pending, cancel while pending, and their own history («Mis licencias») (§3.8) | This piece |
-| F3-05 | **Admin:** leave requests in the Aprobaciones inbox with a filter by type; approve, reject or ask for a proof; enter a leave on behalf of an employee (approved at once); notification to the employee. Updates the destinations of the leave notifications and reviews how the badge updates on navigation | To build |
+| F3-04 | **Empleado:** ask for a leave with an optional proof, attach it later while pending, cancel while pending, and their own history («Mis licencias») (§3.8) | Done |
+| F3-05 | **Admin:** leave requests in the Aprobaciones inbox with a filter by type; approve, reject or ask for a proof; enter a leave on behalf of an employee (approved at once); notification to the employee. Updates the destinations of the leave notifications and how the badge updates on navigation (§3.9) | This piece |
 | F3-06 | **Calendario de ausencias:** monthly view of the approved leaves with filters, and the «En licencia» card in Legajos. Who sees it is confirmed in this piece | To build |
 | F3-07 | **Esquema de comunicados:** announcements, audience (every active account or specific accounts), attachments, a read record per account and the `comunicado_nuevo` notification | To build |
 | F3-08 | **Comunicados:** the Admin publishes; each account sees its list with read and unread ones and gets the notification. Updates the destination of `comunicado_nuevo` | To build |
@@ -58,7 +58,7 @@ The pre-go-live checklist (PRD Fase 2 §11) is outside this phase.
 - Asking for a proof notifies the employee. When they attach it, the request goes back to pending.
 - Rejected is final (cerrado).
 - Rejecting and asking for a proof need a reason, which the employee sees.
-- An Admin can enter a leave on behalf of an employee; it is approved at once.
+- An Admin can enter a leave on behalf of an employee; it is approved at once. It is done from that person's legajo (Luciano, F3-05).
 - Requests arrive in the existing Aprobaciones inbox, with a filter by type.
 
 ### 3.3 States and transitions (F3-03)
@@ -99,7 +99,7 @@ Every change goes through a database function. Each creation and each change of 
 
 **For F3-04 and F3-05:**
 - An Admin reads every leave under RLS, so **every read of the employee's side filters by `empleado_id = caller` too**. Otherwise an Admin would see everyone's in «Mis licencias».
-- An unregistered file an Admin uploaded to someone else's leave is only removable by that Admin. F3-05 sweeps those when it adds the Admin's upload.
+- An unregistered file an Admin uploaded to someone else's leave is only removable by that Admin. F3-05 sweeps those (§3.9).
 
 ### 3.8 Mis licencias (F3-04)
 
@@ -113,6 +113,19 @@ For every active account, Admins included, on its own leaves. Menu entry «Licen
 - **Sweep.** Opening the list or a detail removes the caller's own uploads in their folder that were never registered and are older than 15 minutes, with their own session. It needs two storage policies: who uploaded a file reads it and deletes it while no proof references it.
 - **Register or delete, never both.** Registering and deleting the same file are serialized by the database: whichever comes first wins, and the other is refused, so a proof always has its file.
 
+### 3.9 The Admin's side (F3-05)
+
+No migration: the screens use the functions of §3.3.
+
+- **Inbox (`/aprobaciones`).** Change requests, documents and open leaves (`pendiente` and `comprobante_pedido`) of every account in one list, oldest first by when they were asked. Filter in the URL: «Todas» (default), «Cambios de legajo» (`?tipo=legajo`: change requests and documents) and «Licencias» (`?tipo=licencias`). A leave shows its type, dates, calendar days, state («Pendiente» or «Esperando comprobante») and number of proofs. The Admin's own is marked «Tu pedido» and has no actions: another Admin decides it.
+- **Count.** The bell and the inbox add up change requests, documents and the `pendiente` leaves of other accounts. Those waiting for a proof and the Admin's own do not count.
+- **Detail (`/aprobaciones/licencias/[id]`).** Any leave, in any state: the person, type, dates, days, state, note, who entered it if an Admin did, the history with who acted and each reason, and the proofs. People are shown by the name in their legajo, or their email; never an id.
+  - `pendiente`: approve, reject, ask for a proof, attach a proof. `comprobante_pedido`: approve, reject, attach. `aprobada`: attach. `rechazada`, `cancelada` and the Admin's own: read only.
+  - Approving asks for confirmation. Rejecting and asking for a proof need a reason (500 characters, with a counter).
+- **Legajo.** The Admin's view of a legajo has a section «Licencias» with all of that person's, latest first, each leading to the detail. **«Cargar licencia» lives there** (Luciano's decision). It is not shown in the Admin's own legajo, which points to «Licencias» instead, nor for a deactivated account. If some file fails, the leave stays entered and the screen says so.
+- **Proofs.** The upload flow of §3.8, in that person's folder and with the Admin's session. The Admin's Server Actions are separate from the owner's, which still reach only the caller's own leaves. A link is only signed for a registered proof of the leave asked for.
+- **Sweep.** Opening the detail of someone else's leave removes the files that same Admin uploaded to it, never registered and older than 15 minutes.
+
 ## 4. Comunicados internos (Luciano's decisions)
 
 - For every active account, Admins included, or for specific accounts.
@@ -123,17 +136,17 @@ In the app only. The rules are in Constitution §12.
 
 - **RF-34. The bell.** Every active account has it, in the top right corner. It is not shown during a forced password change. The badge is the caller's unread count; for an Admin, added to the pending approvals it already counted. Above 9 it reads "9+"; the accessible name has the exact numbers.
 - **RF-35. The panel.** The latest 20 notifications, newest first: the text of the type, the relative date and a mark on the unread ones. A click marks one read and goes to its page. "Marcar todas como leídas" shows while there is any unread. Empty: "No tenés notificaciones.". For an Admin, a line at the top keeps the pending approvals and leads to Aprobaciones.
-- **RF-36. Freshness.** The bell is read when a page loads, when the panel opens and after marking. There is no polling, so moving between pages without opening the panel does not update the count.
+- **RF-36. Freshness.** The bell is read when a page loads, when the panel opens and after marking. Its counts (unread, and an Admin's approvals) are also asked again when moving to another page (F3-05). There is no polling: on a page left open, they do not change by themselves.
 
 | Type | Recipient | When (later pieces) | Leads to, for now |
 |---|---|---|---|
-| `licencia_pendiente` | Admins | A new request, or a proof was attached | Aprobaciones |
+| `licencia_pendiente` | Admins | A new request, or a proof was attached | The request in Aprobaciones |
 | `licencia_aprobada` | Who asked | The request was approved | The leave in Mis licencias |
 | `licencia_rechazada` | Who asked | The request was rejected | The leave in Mis licencias |
 | `licencia_comprobante_pedido` | Who asked | An Admin asked for a proof | The leave in Mis licencias |
 | `comunicado_nuevo` | The announcement's recipients | It was published | Mi Legajo (start page) |
 
-**F3-04 set the ones of the leave's owner; F3-05 and F3-08 update the other two** (`destinoDe` in `src/lib/notificaciones/tipos.ts`) when their pages exist. `entidad_id` has no foreign key: it points to a leave or to an announcement (F3-07).
+**F3-04 set the ones of the leave's owner and F3-05 the Admins'; F3-08 updates the last one** (`destinoDe` in `src/lib/notificaciones/tipos.ts`) when its page exists. `entidad_id` has no foreign key: it points to a leave or to an announcement (F3-07).
 
 ## 6. Retención (F3-12, Luciano's decision)
 

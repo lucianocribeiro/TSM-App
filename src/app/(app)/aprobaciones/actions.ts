@@ -165,7 +165,7 @@ export async function contarPendientesCampana(...args: unknown[]): Promise<Actio
   if (args.length > 0) return { ok: false, error: errors.guardarFallo };
   const admin = await sessionWithRole("admin");
   if (!admin) return noAutorizado;
-  const total = await contarPendientes();
+  const total = await contarPendientes(admin.id);
   if (total === null) return { ok: false, error: errors.guardarFallo };
   return { ok: true, data: { total } };
 }

@@ -5,6 +5,7 @@ import { CAMBIAR_PASSWORD_PATH, HOME_PATH, LOGIN_PATH } from "@/lib/auth/gate";
 import { LOGIN_INACTIVIDAD } from "@/lib/auth/guardia";
 import { copy } from "@/lib/copy/es-AR";
 import { copyLicencias } from "@/lib/copy/licencias";
+import { copyLicenciasAdmin } from "@/lib/copy/licencias-admin";
 import { copyMisRecibos } from "@/lib/copy/mis-recibos";
 import { copyNotificaciones } from "@/lib/copy/notificaciones";
 import { copyRecibos } from "@/lib/copy/recibos";
@@ -61,6 +62,7 @@ const recibos = await import("@/app/(app)/recibos/actions");
 const estadoFirmas = await import("@/app/(app)/recibos/estado/actions");
 const misRecibos = await import("@/app/(app)/mis-recibos/actions");
 const misLicencias = await import("@/app/(app)/mis-licencias/actions");
+const licenciasAdmin = await import("@/app/(app)/aprobaciones/licencias/actions");
 const inclusion = await import("@/app/(app)/configuracion/recibos/actions");
 const notificaciones = await import("@/lib/notificaciones/actions");
 const auth = await import("@/lib/auth/actions");
@@ -237,7 +239,116 @@ async function licenciasSinCambios() {
 }
 const subidaAjena = () => ({ licenciaId: licenciaAjena.id, fileName: "a.pdf", mimeType: "application/pdf", sizeBytes: 10 });
 
+// F3-05: the Admin's actions on the same leave. "Another id" is one that does
+// not match: their own leaves are in licencias-admin.test.ts.
+const AL = "app/(app)/aprobaciones/licencias/actions.ts#";
+const laErrors = copyLicenciasAdmin.errors;
+
 const CASOS: Record<string, Caso> = {
+  // /aprobaciones/licencias (F3-05)
+  [`${AL}aprobarLicencia`]: {
+    clase: "admin",
+    rechazo: noAutorizado,
+    llamar: () => licenciasAdmin.aprobarLicencia({ licenciaId: licenciaAjena.id }),
+    ajeno: { llamar: () => licenciasAdmin.aprobarLicencia({ licenciaId: randomUUID() }), esperado: fallo(laErrors.noEncontrada) },
+    invalido: { llamar: () => licenciasAdmin.aprobarLicencia({ licenciaId: "x" }), esperado: fallo(laErrors.aprobarFallo) },
+    despues: licenciasSinCambios,
+  },
+  [`${AL}rechazarLicencia`]: {
+    clase: "admin",
+    rechazo: noAutorizado,
+    llamar: () => licenciasAdmin.rechazarLicencia({ licenciaId: licenciaAjena.id, motivo: "Intento" }),
+    ajeno: { llamar: () => licenciasAdmin.rechazarLicencia({ licenciaId: randomUUID(), motivo: "Intento" }), esperado: fallo(laErrors.noEncontrada) },
+    invalido: { llamar: () => licenciasAdmin.rechazarLicencia({ licenciaId: licenciaAjena.id, motivo: "  " }), esperado: fallo(liErrors.motivoRequerido) },
+    despues: licenciasSinCambios,
+  },
+  [`${AL}pedirComprobanteDeLicencia`]: {
+    clase: "admin",
+    rechazo: noAutorizado,
+    llamar: () => licenciasAdmin.pedirComprobanteDeLicencia({ licenciaId: licenciaAjena.id, motivo: "Intento" }),
+    ajeno: {
+      llamar: () => licenciasAdmin.pedirComprobanteDeLicencia({ licenciaId: randomUUID(), motivo: "Intento" }),
+      esperado: fallo(laErrors.noEncontrada),
+    },
+    invalido: {
+      llamar: () => licenciasAdmin.pedirComprobanteDeLicencia({ licenciaId: licenciaAjena.id, motivo: "" }),
+      esperado: fallo(liErrors.motivoRequerido),
+    },
+    despues: licenciasSinCambios,
+  },
+  [`${AL}cargarLicencia`]: {
+    clase: "admin",
+    rechazo: noAutorizado,
+    llamar: (x) => licenciasAdmin.cargarLicencia({ empleadoId: x.victima.id, ...PEDIDO }),
+    ajeno: { llamar: (x) => licenciasAdmin.cargarLicencia({ empleadoId: x.propio.id, ...PEDIDO }), esperado: fallo(laErrors.cargarPropia) },
+    invalido: {
+      llamar: (x) => licenciasAdmin.cargarLicencia({ empleadoId: x.victima.id, ...PEDIDO, hasta: "2031-02-01" }),
+      esperado: { ok: false, error: copy.miLegajo.errors.revisarCampos, fieldErrors: { hasta: liErrors.fechasInvalidas } },
+    },
+    despues: licenciasSinCambios,
+  },
+  [`${AL}prepararComprobanteAdmin`]: {
+    clase: "admin",
+    rechazo: noAutorizado,
+    llamar: () => licenciasAdmin.prepararComprobanteAdmin(subidaAjena()),
+    ajeno: {
+      llamar: () => licenciasAdmin.prepararComprobanteAdmin({ ...subidaAjena(), licenciaId: randomUUID() }),
+      esperado: fallo(laErrors.noEncontrada),
+    },
+    invalido: {
+      llamar: () => licenciasAdmin.prepararComprobanteAdmin({ ...subidaAjena(), sizeBytes: 0 }),
+      esperado: fallo(copy.documentos.validation.fileEmpty),
+    },
+    despues: licenciasSinCambios,
+  },
+  [`${AL}registrarComprobanteAdmin`]: {
+    clase: "admin",
+    rechazo: noAutorizado,
+    llamar: () => licenciasAdmin.registrarComprobanteAdmin({ licenciaId: licenciaAjena.id, path: licenciaAjena.path }),
+    ajeno: {
+      llamar: (x) => licenciasAdmin.registrarComprobanteAdmin({ licenciaId: licenciaAjena.id, path: `${x.victima.id}/${licenciaAjena.id}/${randomUUID()}.pdf` }),
+      esperado: fallo(liErrors.subirFallo),
+    },
+    invalido: {
+      llamar: () => licenciasAdmin.registrarComprobanteAdmin({ licenciaId: licenciaAjena.id, path: "../otro" }),
+      esperado: fallo(liErrors.subirFallo),
+    },
+    despues: licenciasSinCambios,
+  },
+  [`${AL}descartarComprobanteAdmin`]: {
+    clase: "admin",
+    rechazo: noAutorizado,
+    llamar: () => licenciasAdmin.descartarComprobanteAdmin({ path: licenciaAjena.path }),
+    ajeno: {
+      llamar: (x) => licenciasAdmin.descartarComprobanteAdmin({ path: `${x.propio.id}/${licenciaAjena.id}/${randomUUID()}.pdf` }),
+      esperado: fallo(liErrors.subirFallo),
+    },
+    invalido: { llamar: () => licenciasAdmin.descartarComprobanteAdmin({ path: "" }), esperado: fallo(liErrors.subirFallo) },
+    despues: licenciasSinCambios,
+  },
+  [`${AL}verComprobanteAdmin`]: {
+    clase: "admin",
+    rechazo: noAutorizado,
+    llamar: () => licenciasAdmin.verComprobanteAdmin({ licenciaId: licenciaAjena.id, comprobanteId: licenciaAjena.comprobanteId }),
+    ajeno: {
+      llamar: () => licenciasAdmin.verComprobanteAdmin({ licenciaId: randomUUID(), comprobanteId: licenciaAjena.comprobanteId }),
+      esperado: fallo(liErrors.verFallo),
+    },
+    invalido: {
+      llamar: () => licenciasAdmin.verComprobanteAdmin({ licenciaId: licenciaAjena.id, comprobanteId: "x" }),
+      esperado: fallo(liErrors.verFallo),
+    },
+    despues: licenciasSinCambios,
+  },
+  [`${NO}contarNotificacionesSinLeer`]: {
+    clase: "empleado",
+    rechazo: noAutorizado,
+    llamar: () => notificaciones.contarNotificacionesSinLeer(),
+    invalido: { llamar: () => notificaciones.contarNotificacionesSinLeer({}), esperado: fallo(copyNotificaciones.cargaFallo) },
+    noAplica: { rol: PROPIAS, ajeno: "takes no id" },
+    despues: notificacionSinCambios,
+  },
+
   // /mis-licencias (F3-04)
   [`${ML}pedirLicencia`]: {
     clase: "empleado",
@@ -986,11 +1097,11 @@ describe("action boundary matrix (GAP-04)", () => {
     return resultado;
   }
 
-  it("covers exactly the inventory's actions (65), each with every applicable column or a reason", () => {
+  it("covers exactly the inventory's actions (74), each with every applicable column or a reason", () => {
     const claves = inventarioAcciones()
       .map((accion) => accion.clave)
       .sort();
-    expect(claves).toHaveLength(65);
+    expect(claves).toHaveLength(74);
     expect(Object.keys(CASOS).sort()).toEqual(claves);
     for (const [clave, caso] of Object.entries(CASOS)) {
       if (caso.clase !== "empleado" && caso.clase !== "admin") continue;
@@ -1065,7 +1176,7 @@ describe("action boundary matrix (GAP-04)", () => {
   // CR-9: GET /recibos/descargar/[periodoId] ("Descargar todos"). Same
   // refused states as the Admin actions, answered as JSON with a status; a
   // refused call reads nothing and changes nothing. Not counted in the
-  // inventory (65): it is a route handler, not a Server Action.
+  // inventory (74): it is a route handler, not a Server Action.
   describe("route handlers (CR-9): GET /recibos/descargar/[periodoId]", () => {
     async function pedir(periodoId: string): Promise<{ status: number; tipo: string | null; cuerpo: unknown }> {
       const respuesta = await descargarZip.GET(new Request(`http://localhost/recibos/descargar/${periodoId}`), {

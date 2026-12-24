@@ -15,7 +15,8 @@ const MARCAS: Record<LicenciaEstado, string> = {
 const ATENUADOS: readonly LicenciaEstado[] = ["rechazada", "cancelada"];
 
 // Looks like StatusBadge, with the state's own mark instead of the dot.
-export function EstadoLicencia({ estado }: { estado: LicenciaEstado }) {
+// etiqueta: other words for the state (the Admin's screens).
+export function EstadoLicencia({ estado, etiqueta }: { estado: LicenciaEstado; etiqueta?: string }) {
   return (
     <span
       data-testid="estado-licencia"
@@ -37,7 +38,7 @@ export function EstadoLicencia({ estado }: { estado: LicenciaEstado }) {
       >
         <path d={MARCAS[estado]} />
       </svg>
-      {copyLicencias.estados[estado]}
+      {etiqueta ?? copyLicencias.estados[estado]}
     </span>
   );
 }
