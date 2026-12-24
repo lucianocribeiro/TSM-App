@@ -826,8 +826,8 @@ export const copy = {
     cerrarSesion: "Cerrar sesión",
   },
   campana: {
-    sinPendientes: "Aprobaciones: no hay pendientes",
-    pendientes: "Aprobaciones: {n} pendientes",
+    sinPendientes: "Aprobaciones: no hay nada para resolver",
+    pendientes: "Aprobaciones: {n} para resolver",
     tope: "9+",
   },
   theme: {
@@ -1240,9 +1240,9 @@ export const copy = {
       title: "Aprobaciones",
       intro: "Cambios de datos, documentos y pedidos de licencia, del más antiguo al más reciente.",
       loading: "Cargando aprobaciones…",
-      vacio: "No hay nada pendiente de aprobación.",
+      vacio: "No hay nada para resolver.",
       listaFallo: "No pudimos cargar las aprobaciones. Actualizá la página para intentar de nuevo.",
-      total: "{n} pendientes",
+      total: "{n} para resolver",
       columnas: {
         empleado: "Empleado",
         enviado: "Enviado",

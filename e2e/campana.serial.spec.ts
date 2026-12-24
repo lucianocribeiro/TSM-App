@@ -4,8 +4,9 @@ import { formatCopy } from "../src/lib/copy/format";
 import { copyNotificaciones } from "../src/lib/copy/notificaciones";
 import { adminNuevo, documentoPendiente, empleadoCompleto, registro, solicitudPendiente } from "./datos";
 import { loginAs } from "./helpers";
+import { THEME_COOKIE } from "../src/lib/theme/theme";
 import { screenshotBoth } from "./screens";
-import { localServiceClient, seedAdminClient } from "./service";
+import { fillLegajo, localServiceClient, seedAdminClient } from "./service";
 
 // F1-11B, GAP-06 (bell): no badge at zero, the exact count, and 9+ above nine,
 // with the exact count in the accessible name. The count is global, so this
@@ -89,12 +90,39 @@ test("the bell: no badge at zero, the exact count, and 9+ above nine", async ({ 
     await page.goto("/aprobaciones");
     await expect(page.getByTestId("bandeja-vacia")).toHaveText(copy.aprobaciones.bandeja.vacio);
 
-    // One.
+    // CR-11: listed, but none for this Admin to decide: their own leave and
+    // one waiting for a proof. Captured here, where nothing else is open.
+    await fillLegajo(admin.id, { nombres: "Marta", apellido: "Visual Admin" });
     const uno = await empleadoCompleto("campana-uno", cuentas.add);
+    const sinSumar = await service.from("licencias").insert([
+      { empleado_id: uno.id, tipo: "salud", desde: "2027-08-05", hasta: "2027-08-06", estado: "comprobante_pedido" },
+      { empleado_id: admin.id, tipo: "salud", desde: "2027-08-02", hasta: "2027-08-03", estado: "pendiente" },
+    ]);
+    expect(sinSumar.error).toBeNull();
+    await page.goto("/aprobaciones?tipo=licencias");
+    for (const [width, height] of [[390, 844], [1280, 800]] as const) {
+      await page.setViewportSize({ width, height });
+      for (const tema of ["light", "dark"] as const) {
+        await page.context().addCookies([{ name: THEME_COOKIE, value: tema, url: page.url() }]);
+        await page.reload();
+        await expect(page.locator("html")).toHaveAttribute("data-theme", tema);
+        await expect(page.getByTestId(width === 390 ? "bandeja-tarjeta" : "bandeja-item").filter({ visible: true })).toHaveCount(2);
+        await expect(page.getByTestId("bandeja-total")).toHaveText("No hay nada para resolver.");
+        await expect(campana(page)).toHaveAccessibleName(nombre("Aprobaciones: no hay nada para resolver"));
+        await page.screenshot({ path: `test-results/visual-matrix/aprobaciones-sin-resolver-${width}-${tema}.png`, fullPage: true });
+      }
+    }
+    await campana(page).click();
+    await expect(page.getByTestId("campana-aprobaciones")).toHaveText("Aprobaciones: no hay nada para resolver");
+    await page.context().addCookies([{ name: THEME_COOKIE, value: "light", url: page.url() }]);
+    await page.goto("/aprobaciones");
+
+    // One.
     await solicitudPendiente(uno, [{ campo: "alergias", valor_propuesto: "Polen" }]);
     await page.reload();
     await expect(campana(page).getByTestId("campana-conteo")).toHaveText("1");
     await expect(campana(page)).toHaveAccessibleName(nombre(formatCopy(copy.campana.pendientes, { n: "1" })));
+    await expect(page.getByTestId("bandeja-total")).toHaveText("1 para resolver");
 
     // Eleven: the badge says 9+, the name the exact count.
     for (const tipo of ["dni_frente", "dni_dorso", "licencia_conducir"] as const) await documentoPendiente(uno, tipo, `campana-uno-${tipo}`);
@@ -116,8 +144,6 @@ test("the bell: no badge at zero, the exact count, and 9+ above nine", async ({ 
     // adds to the bell and to the inbox's total.
     const licencias = await service.from("licencias").insert([
       { empleado_id: uno.id, tipo: "salud", desde: "2027-08-02", hasta: "2027-08-03", estado: "pendiente" },
-      { empleado_id: uno.id, tipo: "salud", desde: "2027-08-05", hasta: "2027-08-06", estado: "comprobante_pedido" },
-      { empleado_id: admin.id, tipo: "salud", desde: "2027-08-02", hasta: "2027-08-03", estado: "pendiente" },
     ]);
     expect(licencias.error).toBeNull();
     await page.reload();

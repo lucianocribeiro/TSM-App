@@ -1,29 +1,26 @@
-import Link from "next/link";
 import { Banner } from "@/components/ui/Banner";
-import { buttonClassName } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { SegmentedNav } from "@/components/ui/SegmentedNav";
-import { StatusBadge } from "@/components/ui/StatusBadge";
 import { rowClassName, Table, Td, Th } from "@/components/ui/Table";
 import {
   cuentaComoPendiente,
   filtrarBandeja,
   FILTROS,
   rutaFiltro,
-  rutaItem,
   type FiltroBandeja,
   type ItemBandeja,
 } from "@/lib/aprobaciones/bandeja";
 import { mensajeResultado, type ResultadoDecision } from "@/lib/aprobaciones/resultado";
 import { copy } from "@/lib/copy/es-AR";
 import { formatCopy } from "@/lib/copy/format";
-import { copyLicencias } from "@/lib/copy/licencias";
 import { copyLicenciasAdmin } from "@/lib/copy/licencias-admin";
 import { formatearFechaHora } from "@/lib/format/fecha";
 import { etiquetaEstado } from "@/lib/licencias/admin/vista";
-import { textoComprobantes, textoDias, textoRango } from "@/lib/licencias/vista";
+import { textoComprobantes } from "@/lib/licencias/vista";
 import { EstadoLicencia } from "../mis-licencias/EstadoLicencia";
+import { BandejaTarjetas } from "./BandejaTarjetas";
+import { Accion, DatosPersona, descripcion, fechasLicencia, Nombre, type ItemLicencia } from "./partes";
 
 const t = copy.aprobaciones.bandeja;
 const l = copyLicenciasAdmin.bandeja;
@@ -39,6 +36,9 @@ type AprobacionesScreenProps = {
 
 export function AprobacionesScreen({ items: todos, filtro, listaFallo, resultado }: AprobacionesScreenProps) {
   const items = filtrarBandeja(todos, filtro);
+  // Some listed items are not for this Admin to decide now: their own leaves
+  // and those waiting for a proof.
+  const paraResolver = items.filter(cuentaComoPendiente).length;
   return (
     <>
       <PageHeader kicker={t.kicker} title={t.title} />
@@ -68,22 +68,27 @@ export function AprobacionesScreen({ items: todos, filtro, listaFallo, resultado
           </Panel>
         ) : (
           <>
-            <p className="text-[12.5px] text-ink-soft tabular-nums">{formatCopy(t.total, { n: String(items.filter(cuentaComoPendiente).length) })}</p>
-            <Table>
-              <thead>
-                <tr>
-                  <Th>{t.columnas.empleado}</Th>
-                  <Th>{t.columnas.pendiente}</Th>
-                  <Th>{t.columnas.enviado}</Th>
-                  <Th>{t.columnas.acciones}</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((item) => (
-                  <ItemRow key={`${item.clase}-${item.id}`} item={item} />
-                ))}
-              </tbody>
-            </Table>
+            <p className="text-[12.5px] text-ink-soft tabular-nums" data-testid="bandeja-total">
+              {paraResolver > 0 ? formatCopy(t.total, { n: String(paraResolver) }) : t.vacio}
+            </p>
+            <div className="hidden nav:block">
+              <Table>
+                <thead>
+                  <tr>
+                    <Th>{t.columnas.empleado}</Th>
+                    <Th>{t.columnas.pendiente}</Th>
+                    <Th>{t.columnas.enviado}</Th>
+                    <Th>{t.columnas.acciones}</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((item) => (
+                    <ItemRow key={`${item.clase}-${item.id}`} item={item} />
+                  ))}
+                </tbody>
+              </Table>
+            </div>
+            <BandejaTarjetas items={items} />
           </>
         )}
       </div>
@@ -91,19 +96,11 @@ export function AprobacionesScreen({ items: todos, filtro, listaFallo, resultado
   );
 }
 
-function descripcion(item: Exclude<ItemBandeja, { clase: "licencia" }>): string {
-  if (item.clase === "documento") return formatCopy(t.tipoDocumento, { documento: copy.documentos.tipos[item.tipo] });
-  const grupos = item.grupos.map((grupo) => copy.miLegajo.grupos[grupo]).join(", ");
-  return formatCopy(t.tipoSolicitud, { grupos });
-}
-
-function LicenciaResumen({ item }: { item: Extract<ItemBandeja, { clase: "licencia" }> }) {
+function LicenciaResumen({ item }: { item: ItemLicencia }) {
   return (
     <div className="flex min-w-[230px] flex-col items-start gap-1.5">
-      <span>{formatCopy(l.tipo, { tipo: copyLicencias.tipos[item.tipo] })}</span>
-      <span className="text-[12.5px] tabular-nums text-ink-soft">
-        {formatCopy(l.fechas, { rango: textoRango(item.desde, item.hasta), dias: textoDias(item.desde, item.hasta) })}
-      </span>
+      <span>{descripcion(item)}</span>
+      <span className="text-[12.5px] tabular-nums text-ink-soft">{fechasLicencia(item)}</span>
       <span className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink-soft">
         <EstadoLicencia estado={item.estado} etiqueta={etiquetaEstado(item.estado)} />
         {textoComprobantes(item.comprobantes)}
@@ -113,29 +110,18 @@ function LicenciaResumen({ item }: { item: Extract<ItemBandeja, { clase: "licenc
 }
 
 function ItemRow({ item }: { item: ItemBandeja }) {
-  const href = rutaItem(item);
   return (
     <tr className={rowClassName(false)} data-testid="bandeja-item" data-clase={item.clase} data-baja={item.dadoDeBaja ? "true" : undefined}>
       <Td className="min-w-[220px]">
         <div className={item.dadoDeBaja ? "text-ink-soft" : undefined}>
-          {item.nombre ?? <span className="italic text-ink-soft">{t.sinNombre}</span>}
+          <Nombre item={item} />
         </div>
-        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[12.5px] text-ink-soft tabular-nums">
-          {item.numeroLegajo ? <span>{formatCopy(t.numeroLegajo, { numero: item.numeroLegajo })}</span> : null}
-          {item.dadoDeBaja ? <StatusBadge label={t.dadoDeBaja} tone="secondary" /> : null}
-          {item.propio ? <StatusBadge label={item.clase === "licencia" ? l.tuPedido : t.propio} tone="secondary" /> : null}
-        </div>
+        <DatosPersona item={item} />
       </Td>
       <Td>{item.clase === "licencia" ? <LicenciaResumen item={item} /> : descripcion(item)}</Td>
       <Td className="whitespace-nowrap tabular-nums text-ink-soft">{formatearFechaHora(item.enviadoEn)}</Td>
       <Td>
-        {item.clase === "licencia" && item.propio ? (
-          <span className="text-[12.5px] italic text-ink-soft">{l.tuPedidoNota}</span>
-        ) : (
-          <Link href={href} prefetch={false} className={buttonClassName("secondary", "whitespace-nowrap")}>
-            {t.revisar}
-          </Link>
-        )}
+        <Accion item={item} />
       </Td>
     </tr>
   );

@@ -808,8 +808,14 @@ const PANTALLAS: Pantalla[] = [
   {
     nombre: "aprobaciones-licencias",
     abrir: abrirBandeja,
-    lista: (page) => page.getByText(copyLicenciasAdmin.bandeja.tuPedido, { exact: true }),
-    recorte: async () => ({ y: 0, alto: 1000 }),
+    lista: (page) => page.getByText(copyLicenciasAdmin.bandeja.tuPedido, { exact: true }).filter({ visible: true }),
+    // Down to the fourth item, table row or card (CR-11).
+    recorte: async (page) => {
+      const cuarto = page.getByTestId(/^bandeja-(item|tarjeta)$/).filter({ visible: true }).nth(3);
+      const caja = (await cuarto.boundingBox())!;
+      const scroll = await page.evaluate(() => window.scrollY);
+      return { y: 0, alto: Math.max(800, Math.ceil(caja.y + caja.height + scroll + 12)) };
+    },
   },
   {
     nombre: "licencia-admin-pendiente",

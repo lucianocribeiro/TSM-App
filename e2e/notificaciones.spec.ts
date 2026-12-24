@@ -191,10 +191,10 @@ test("an Admin: the approvals as before, plus their own notifications only", asy
 
   await loginAs(page, admin);
   await expect(conteo(page)).toHaveText(/^([2-9]|9\+)$/);
-  await expect(campana(page)).toHaveAccessibleName(/^Aprobaciones: \d+ pendientes\. Notificaciones: 1 sin leer$/);
+  await expect(campana(page)).toHaveAccessibleName(/^Aprobaciones: \d+ para resolver\. Notificaciones: 1 sin leer$/);
   await campana(page).click();
   await expect(items(page)).toHaveCount(1);
-  await expect(page.getByTestId("campana-aprobaciones")).toHaveText(/^Aprobaciones: \d+ pendientes$/);
+  await expect(page.getByTestId("campana-aprobaciones")).toHaveText(/^Aprobaciones: \d+ para resolver$/);
 
   // Seeded with no leave: its page is the inbox, on its leaves (F3-05).
   await items(page).click();

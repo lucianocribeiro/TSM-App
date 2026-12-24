@@ -121,7 +121,7 @@ test("a change request: bell, inbox, comparison, approval, and the employee sees
   await loginAs(page, await admin());
   // The bell counts pending items; its panel leads to the inbox (F3-02).
   await expect(campana(page).getByTestId("campana-conteo")).toHaveText(/^([1-9]|9\+)$/);
-  await expect(campana(page)).toHaveAccessibleName(/Aprobaciones: \d+ pendientes/);
+  await expect(campana(page)).toHaveAccessibleName(/Aprobaciones: \d+ para resolver/);
   await campana(page).click();
   await page.getByTestId("campana-aprobaciones").click();
   await expect(page).toHaveURL(/\/aprobaciones$/);

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { copy } from "../src/lib/copy/es-AR";
 import { formatCopy } from "../src/lib/copy/format";
 import { copyLicencias } from "../src/lib/copy/licencias";
@@ -6,7 +6,7 @@ import { copyLicenciasAdmin } from "../src/lib/copy/licencias-admin";
 import { copyNotificaciones } from "../src/lib/copy/notificaciones";
 import { adminNuevo, empleadoCompleto, registro, solicitudPendiente } from "./datos";
 import { loginAs, mainNav } from "./helpers";
-import { localServiceClient } from "./service";
+import { fillLegajo, localServiceClient } from "./service";
 
 // F3-05: the Admin's side of leaves, from the inbox, the detail and the
 // legajo. Leaves cannot be deleted by any role: these accounts stay in the
@@ -19,7 +19,7 @@ test.afterAll(cuentas.limpiar);
 
 const archivo = (name: string) => ({ name, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 prueba e2e") });
 const itemDe = (page: Page, texto: string) => page.getByTestId("bandeja-item").filter({ hasText: texto });
-const estado = (page: Page) => page.getByTestId("estado-licencia").first();
+const estado = (page: Page | Locator) => page.getByTestId("estado-licencia").first();
 const boton = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
 // A pending leave of the account, asked for without notifying anyone.
@@ -182,7 +182,7 @@ test("the notification of a new request leads to it; the badge shows it on navig
 
   await mainNav(page).getByRole("link", { name: copy.nav.legajos, exact: true }).click();
   await expect(page).toHaveURL(/\/legajos$/);
-  await expect(page.getByTestId("campana")).toHaveAccessibleName(/^Aprobaciones: \d+ pendientes\. Notificaciones: 1 sin leer$/);
+  await expect(page.getByTestId("campana")).toHaveAccessibleName(/^Aprobaciones: \d+ para resolver\. Notificaciones: 1 sin leer$/);
   await page.getByTestId("campana").click();
   const notificacion = page.getByTestId("notificacion");
   await expect(notificacion).toContainText(copyNotificaciones.tipos.licencia_pendiente);
@@ -190,4 +190,58 @@ test("the notification of a new request leads to it; the badge shows it on navig
   await expect(page).toHaveURL(new RegExp(`/aprobaciones/licencias/${id}$`));
   await expect(page.getByTestId("acciones-licencia")).toBeVisible();
   await expect(page.getByTestId("campana")).toHaveAccessibleName(/Notificaciones: 0 sin leer$/);
+});
+
+test("at 390px the inbox is a list of cards, with nothing to scroll sideways (CR-11)", async ({ page }) => {
+  const { empleado, admin } = await abrirComo(page, "licadm-tarjetas");
+  await fillLegajo(admin.id, { nombres: "Marta", apellido: `Tarjetas ${admin.id.slice(0, 8)}` });
+  await solicitudPendiente(empleado, [{ campo: "alergias", valor_propuesto: "Polen" }]);
+  const id = await sembrar(empleado.id, "2027-03-10", "2027-03-12");
+  await sembrar(admin.id, "2027-03-10", "2027-03-10");
+  const tabla = page.getByRole("table");
+  const tarjetas = page.getByRole("list", { name: copy.aprobaciones.bandeja.title }).getByTestId("bandeja-tarjeta");
+
+  // The table as before on a wide screen.
+  await page.goto("/aprobaciones");
+  await expect(tabla).toBeVisible();
+  await expect(tarjetas).toHaveCount(0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(tabla).toBeHidden();
+  const suyas = tarjetas.filter({ has: page.getByRole("heading", { level: 2, name: empleado.nombre }) });
+  await expect(suyas).toHaveCount(2);
+  await expect(suyas.first()).toContainText(formatCopy(copy.aprobaciones.bandeja.tipoSolicitud, { grupos: copy.miLegajo.grupos.D }));
+  const licencia = suyas.nth(1);
+  await expect(licencia).toContainText("Licencia: Examen");
+  await expect(licencia).toContainText("10/03/2027 – 12/03/2027 · 3 días");
+  for (const tarjeta of await suyas.all()) {
+    for (const parte of [estado(tarjeta), tarjeta.getByRole("link", { name: copy.aprobaciones.bandeja.revisar })]) {
+      // Whole within the width: nothing to scroll sideways to see it.
+      await expect(parte).toBeVisible();
+      const caja = (await parte.boundingBox())!;
+      expect(caja.x).toBeGreaterThanOrEqual(0);
+      expect(caja.x + caja.width).toBeLessThanOrEqual(390);
+    }
+    await expect(estado(tarjeta)).toHaveText(l.estados.pendiente);
+  }
+  // Neither the page nor any box in it scrolls sideways.
+  const desbordes = await page.locator("main").evaluate((main) =>
+    [document.documentElement, main, ...main.querySelectorAll("*")].filter((el) => {
+      const desliza = el === document.documentElement || ["auto", "scroll"].includes(getComputedStyle(el).overflowX);
+      return desliza && el.scrollWidth > el.clientWidth;
+    }).length,
+  );
+  expect(desbordes).toBe(0);
+
+  const mia = tarjetas.filter({ hasText: t.bandeja.tuPedido });
+  await expect(mia).toHaveCount(1);
+  await expect(mia).toContainText(t.bandeja.tuPedidoNota);
+  await expect(mia.getByRole("link")).toHaveCount(0);
+
+  // By keyboard, with a name that says whose request it is.
+  const revisar = page.getByRole("link", { name: `${copy.aprobaciones.bandeja.revisar} ${empleado.nombre} Licencia: Examen`, exact: true });
+  await revisar.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`/aprobaciones/licencias/${id}$`));
+  await expect(page.getByTestId("acciones-licencia")).toBeVisible();
 });
