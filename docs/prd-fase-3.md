@@ -111,6 +111,7 @@ For every active account, Admins included, on its own leaves. Menu entry «Licen
 - **Upload.** The flow of the legajo documents: the server gives a path, the browser sends the file straight to Storage with the user's session, and the server checks the stored type and size and registers it. A failed registration removes the file.
 - **Refusals.** Each hint of §3.3 to §3.7 has its message; `licencia_superpuesta`: «Ya tenés una licencia pendiente o aprobada en esas fechas.».
 - **Sweep.** Opening the list or a detail removes the caller's own uploads in their folder that were never registered and are older than 15 minutes, with their own session. It needs two storage policies: who uploaded a file reads it and deletes it while no proof references it.
+- **Register or delete, never both.** Registering and deleting the same file are serialized by the database: whichever comes first wins, and the other is refused, so a proof always has its file.
 
 ## 4. Comunicados internos (Luciano's decisions)
 

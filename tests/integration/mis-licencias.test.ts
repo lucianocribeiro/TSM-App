@@ -140,6 +140,40 @@ describe("storage: files with no proof row", () => {
   });
 });
 
+describe("registering and deleting the same file at once (AUD-F3-04-01)", () => {
+  const RONDAS = 60;
+  // Milliseconds the registration waits before starting, by round. The delete
+  // goes through one more service, so most rounds need it to meet.
+  const DEMORAS = [0, 0, 2, 4, 6, 8, 10, 13, 16, 20];
+
+  it(`${RONDAS} rounds: the proof and its file both stay, or neither does`, async () => {
+    const cuenta = { registro: 0, borrado: 0 };
+    for (let ronda = 0; ronda < RONDAS; ronda++) {
+      const id = await pedir(ana);
+      const path = rutaDe(ana.id, id);
+      await subirComo(ana.client, path);
+
+      const [registro, borrado] = await Promise.all([
+        new Promise((listo) => setTimeout(listo, DEMORAS[ronda % DEMORAS.length])).then(() =>
+          ana.client.rpc("licencia_registrar_comprobante", { p_licencia: id, p_archivo_path: path }),
+        ),
+        ana.client.storage.from(LICENCIAS_BUCKET).remove([path]),
+      ]);
+
+      const filas = (await comprobantesDe(id)).length;
+      const estado = { ronda, filas, archivo: await existe(path), borrados: borrado.data?.length, errorBorrado: borrado.error, hint: registro.error?.hint };
+      if (registro.error === null) {
+        expect(estado).toEqual({ ronda, filas: 1, archivo: true, borrados: 0, errorBorrado: null, hint: undefined });
+        cuenta.registro++;
+      } else {
+        expect(estado).toEqual({ ronda, filas: 0, archivo: false, borrados: 1, errorBorrado: null, hint: "archivo_inexistente" });
+        cuenta.borrado++;
+      }
+    }
+    console.log(`AUD-F3-04-01: ${RONDAS} rounds, proof kept ${cuenta.registro}, file deleted ${cuenta.borrado}`);
+  }, 120_000);
+});
+
 describe("sweep", () => {
   it.each(["empleado", "admin"] as const)("%s: removes own unregistered files older than 15 minutes, and nothing else", async (rol) => {
     const yo = rol === "admin" ? admin : ana;
