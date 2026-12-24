@@ -43,6 +43,7 @@ export type Copy = {
     configuracion: string;
     recibos: string;
     misRecibos: string;
+    misLicencias: string;
     // {label}: the item's name, {n}: the count.
     misRecibosPendiente: string;
     misRecibosPendientes: string;
@@ -812,6 +813,7 @@ export const copy = {
     configuracion: "Configuración",
     recibos: "Recibos",
     misRecibos: "Mis Recibos",
+    misLicencias: "Licencias",
     misRecibosPendiente: "{label}, 1 pendiente de firma",
     misRecibosPendientes: "{label}, {n} pendientes de firma",
     cambiarPassword: "Cambiar contraseña",

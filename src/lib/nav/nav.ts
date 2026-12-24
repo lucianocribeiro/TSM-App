@@ -22,6 +22,8 @@ const entries: Array<{ href: string; label: string; roles: AppRole[] }> = [
   { href: "/mi-legajo", label: copy.nav.miLegajo, roles: ["empleado", "admin"] },
   // CR-8: Admins have their own receipts too.
   { href: "/mis-recibos", label: copy.nav.misRecibos, roles: ["empleado", "admin"] },
+  // F3-04: every active account asks for its own leaves.
+  { href: "/mis-licencias", label: copy.nav.misLicencias, roles: ["empleado", "admin"] },
   { href: "/legajos", label: copy.nav.legajos, roles: ["admin"] },
   { href: "/aprobaciones", label: copy.nav.aprobaciones, roles: ["admin"] },
   { href: "/recibos", label: copy.nav.recibos, roles: ["admin"] },

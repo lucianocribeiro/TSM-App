@@ -553,12 +553,14 @@ describe("the licencias bucket", () => {
     expect((await subirComo(ana.client, rutaDe(ana.id, id), Buffer.alloc(10 * 1024 * 1024 + 1))).error).not.toBeNull();
   });
 
-  it("the owner reads a file only once a row of theirs references it; others never; an Admin always", async () => {
+  it("the owner reads their own upload, registered or not; others never; an Admin always", async () => {
     const id = await pedir(ana);
     const path = rutaDe(ana.id, id);
     expect((await subirComo(ana.client, path)).error).toBeNull();
-    expect(await lee(ana.client, path)).toBe(false);
-    expect((await ana.client.storage.from(LICENCIAS_BUCKET).createSignedUrl(path, 300)).data).toBeNull();
+    // Not registered yet: whoever uploaded it reads it, so it can be swept
+    // (F3-04).
+    expect(await lee(ana.client, path)).toBe(true);
+    for (const c of [beto.client, inactivo.porToken, anonClient()]) expect(await lee(c, path)).toBe(false);
     expect(await lee(admin.client, path)).toBe(true);
 
     expect((await registrar(ana, id, path)).error).toBeNull();

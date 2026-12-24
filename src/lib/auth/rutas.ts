@@ -24,6 +24,8 @@ export const RUTAS = [
   { patron: "/cambiar-password", clase: "autenticada" },
   // Own data only (owner-scoped reads and actions).
   { patron: "/mis-recibos", clase: "autenticada" },
+  { patron: "/mis-licencias", clase: "autenticada" },
+  { patron: "/mis-licencias/[id]", clase: "autenticada" },
   // Admin only.
   { patron: "/legajos", clase: "admin" },
   { patron: "/legajos/exportaciones", clase: "admin" },

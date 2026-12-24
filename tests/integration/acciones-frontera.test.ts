@@ -4,6 +4,7 @@ import { inventarioAcciones } from "@/lib/auth/acciones-inventario.test-helpers"
 import { CAMBIAR_PASSWORD_PATH, HOME_PATH, LOGIN_PATH } from "@/lib/auth/gate";
 import { LOGIN_INACTIVIDAD } from "@/lib/auth/guardia";
 import { copy } from "@/lib/copy/es-AR";
+import { copyLicencias } from "@/lib/copy/licencias";
 import { copyMisRecibos } from "@/lib/copy/mis-recibos";
 import { copyNotificaciones } from "@/lib/copy/notificaciones";
 import { copyRecibos } from "@/lib/copy/recibos";
@@ -59,6 +60,7 @@ const configuracion = await import("@/app/(app)/configuracion/actions");
 const recibos = await import("@/app/(app)/recibos/actions");
 const estadoFirmas = await import("@/app/(app)/recibos/estado/actions");
 const misRecibos = await import("@/app/(app)/mis-recibos/actions");
+const misLicencias = await import("@/app/(app)/mis-licencias/actions");
 const inclusion = await import("@/app/(app)/configuracion/recibos/actions");
 const notificaciones = await import("@/lib/notificaciones/actions");
 const auth = await import("@/lib/auth/actions");
@@ -213,7 +215,96 @@ async function notificacionSinCambios() {
   expect(data).toEqual([{ leida_en: null }]);
 }
 
+// F3-04: a pending leave with a registered proof, of an account outside the
+// fixtures (created in beforeAll; leaves cannot be deleted, so it stays in
+// the local database). The target of the "another account's id" column: it
+// must stay as it was, and no fixture account may get a leave.
+const ML = "app/(app)/mis-licencias/actions.ts#";
+const PROPIAS_LICENCIAS = "any active role (Empleado or Admin) acts here only on their own leaves";
+const liErrors = copyLicencias.errors;
+const PEDIDO = { tipo: "salud", desde: "2031-02-03", hasta: "2031-02-04", nota: "" };
+let licenciaAjena = { id: "", comprobanteId: "", path: "" };
+let licenciaAjenaAntes: unknown = null;
+async function fotoLicencia() {
+  const service = serviceClient();
+  const { data } = await service.from("licencias").select("*, licencia_comprobantes(*), licencia_historial(*)").eq("id", licenciaAjena.id).single();
+  const { data: archivo } = await service.storage.from("licencias").download(licenciaAjena.path);
+  return { data, archivo: archivo ? await archivo.text() : null };
+}
+async function licenciasSinCambios() {
+  expect(await fotoLicencia()).toEqual(licenciaAjenaAntes);
+  expect((await serviceClient().from("licencias").select("id").in("empleado_id", creadoresFrontera)).data).toEqual([]);
+}
+const subidaAjena = () => ({ licenciaId: licenciaAjena.id, fileName: "a.pdf", mimeType: "application/pdf", sizeBytes: 10 });
+
 const CASOS: Record<string, Caso> = {
+  // /mis-licencias (F3-04)
+  [`${ML}pedirLicencia`]: {
+    clase: "empleado",
+    rechazo: noAutorizado,
+    llamar: () => misLicencias.pedirLicencia(PEDIDO),
+    invalido: {
+      llamar: () => misLicencias.pedirLicencia({ ...PEDIDO, hasta: "2031-02-01" }),
+      esperado: { ok: false, error: copy.miLegajo.errors.revisarCampos, fieldErrors: { hasta: liErrors.fechasInvalidas } },
+    },
+    noAplica: { rol: PROPIAS_LICENCIAS, ajeno: "takes no id: it asks for the caller, from the session" },
+    despues: licenciasSinCambios,
+  },
+  [`${ML}prepararComprobanteLicencia`]: {
+    clase: "empleado",
+    rechazo: noAutorizado,
+    llamar: () => misLicencias.prepararComprobanteLicencia(subidaAjena()),
+    ajeno: { llamar: () => misLicencias.prepararComprobanteLicencia(subidaAjena()), esperado: fallo(liErrors.noEncontrada) },
+    invalido: {
+      llamar: () => misLicencias.prepararComprobanteLicencia({ ...subidaAjena(), sizeBytes: 0 }),
+      esperado: fallo(copy.documentos.validation.fileEmpty),
+    },
+    noAplica: { rol: PROPIAS_LICENCIAS },
+    despues: licenciasSinCambios,
+  },
+  [`${ML}registrarComprobanteLicencia`]: {
+    clase: "empleado",
+    rechazo: noAutorizado,
+    llamar: () => misLicencias.registrarComprobanteLicencia({ licenciaId: licenciaAjena.id, path: licenciaAjena.path }),
+    ajeno: {
+      llamar: () => misLicencias.registrarComprobanteLicencia({ licenciaId: licenciaAjena.id, path: licenciaAjena.path }),
+      esperado: fallo(liErrors.subirFallo),
+    },
+    invalido: {
+      llamar: () => misLicencias.registrarComprobanteLicencia({ licenciaId: licenciaAjena.id, path: "../otro" }),
+      esperado: fallo(liErrors.subirFallo),
+    },
+    noAplica: { rol: PROPIAS_LICENCIAS },
+    despues: licenciasSinCambios,
+  },
+  [`${ML}descartarComprobanteLicencia`]: {
+    clase: "empleado",
+    rechazo: noAutorizado,
+    llamar: () => misLicencias.descartarComprobanteLicencia({ path: licenciaAjena.path }),
+    ajeno: { llamar: () => misLicencias.descartarComprobanteLicencia({ path: licenciaAjena.path }), esperado: fallo(liErrors.subirFallo) },
+    invalido: { llamar: () => misLicencias.descartarComprobanteLicencia({ path: "" }), esperado: fallo(liErrors.subirFallo) },
+    noAplica: { rol: PROPIAS_LICENCIAS },
+    despues: licenciasSinCambios,
+  },
+  [`${ML}cancelarLicencia`]: {
+    clase: "empleado",
+    rechazo: noAutorizado,
+    llamar: () => misLicencias.cancelarLicencia({ licenciaId: licenciaAjena.id }),
+    ajeno: { llamar: () => misLicencias.cancelarLicencia({ licenciaId: licenciaAjena.id }), esperado: fallo(liErrors.noEncontrada) },
+    invalido: { llamar: () => misLicencias.cancelarLicencia({ licenciaId: "no-es-uuid" }), esperado: fallo(liErrors.cancelarFallo) },
+    noAplica: { rol: PROPIAS_LICENCIAS },
+    despues: licenciasSinCambios,
+  },
+  [`${ML}verComprobanteLicencia`]: {
+    clase: "empleado",
+    rechazo: noAutorizado,
+    llamar: () => misLicencias.verComprobanteLicencia({ comprobanteId: licenciaAjena.comprobanteId }),
+    ajeno: { llamar: () => misLicencias.verComprobanteLicencia({ comprobanteId: licenciaAjena.comprobanteId }), esperado: fallo(liErrors.verFallo) },
+    invalido: { llamar: () => misLicencias.verComprobanteLicencia({ comprobanteId: "x" }), esperado: fallo(liErrors.verFallo) },
+    noAplica: { rol: PROPIAS_LICENCIAS },
+    despues: licenciasSinCambios,
+  },
+
   // /mi-legajo
   [`${M}enviarSolicitud`]: {
     clase: "empleado",
@@ -830,6 +921,25 @@ describe("action boundary matrix (GAP-04)", () => {
     });
     if (creada.error) throw new Error(`notification fixture failed: ${creada.error.message}`);
     notificacionAjena = creada.data;
+    // F3-04: an account with a pending leave and its proof.
+    const licenciado = await createTestUser(service, "frontera-licenciado");
+    const licencia = await service
+      .from("licencias")
+      .insert({ empleado_id: licenciado.id, tipo: "salud", desde: "2031-01-06", hasta: "2031-01-07" })
+      .select("id")
+      .single();
+    if (licencia.error) throw new Error(`leave fixture failed: ${licencia.error.message}`);
+    const path = `${licenciado.id}/${licencia.data.id}/${randomUUID()}.pdf`;
+    const subido = await service.storage.from("licencias").upload(path, Buffer.from("%PDF-1.4 frontera"), { contentType: "application/pdf" });
+    if (subido.error) throw new Error(`proof fixture failed: ${subido.error.message}`);
+    const comprobante = await service
+      .from("licencia_comprobantes")
+      .insert({ licencia_id: licencia.data.id, archivo_path: path, subido_por: licenciado.id })
+      .select("id")
+      .single();
+    if (comprobante.error) throw new Error(`proof row fixture failed: ${comprobante.error.message}`);
+    licenciaAjena = { id: licencia.data.id, comprobanteId: comprobante.data.id, path };
+    licenciaAjenaAntes = await fotoLicencia();
   }, 120_000);
 
   afterAll(async () => {
@@ -876,11 +986,11 @@ describe("action boundary matrix (GAP-04)", () => {
     return resultado;
   }
 
-  it("covers exactly the inventory's actions (59), each with every applicable column or a reason", () => {
+  it("covers exactly the inventory's actions (65), each with every applicable column or a reason", () => {
     const claves = inventarioAcciones()
       .map((accion) => accion.clave)
       .sort();
-    expect(claves).toHaveLength(59);
+    expect(claves).toHaveLength(65);
     expect(Object.keys(CASOS).sort()).toEqual(claves);
     for (const [clave, caso] of Object.entries(CASOS)) {
       if (caso.clase !== "empleado" && caso.clase !== "admin") continue;
@@ -950,10 +1060,12 @@ describe("action boundary matrix (GAP-04)", () => {
     });
   }
 
+  it("the other account's leave is exactly as it was after every call (F3-04)", licenciasSinCambios);
+
   // CR-9: GET /recibos/descargar/[periodoId] ("Descargar todos"). Same
   // refused states as the Admin actions, answered as JSON with a status; a
   // refused call reads nothing and changes nothing. Not counted in the
-  // inventory (59): it is a route handler, not a Server Action.
+  // inventory (65): it is a route handler, not a Server Action.
   describe("route handlers (CR-9): GET /recibos/descargar/[periodoId]", () => {
     async function pedir(periodoId: string): Promise<{ status: number; tipo: string | null; cuerpo: unknown }> {
       const respuesta = await descargarZip.GET(new Request(`http://localhost/recibos/descargar/${periodoId}`), {

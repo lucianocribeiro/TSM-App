@@ -13,7 +13,7 @@ export async function cargarNotificaciones(
   const [ultimas, sinLeer] = await Promise.all([
     client
       .from("notificaciones")
-      .select("id, tipo, creada_en, leida_en")
+      .select("id, tipo, entidad_id, creada_en, leida_en")
       .eq("destinatario_id", yo)
       .order("creada_en", { ascending: false })
       .order("id")
@@ -29,6 +29,7 @@ export async function cargarNotificaciones(
     items: (ultimas.data ?? []).map((fila) => ({
       id: fila.id,
       tipo: fila.tipo,
+      entidadId: fila.entidad_id,
       creadaEn: fila.creada_en,
       leida: fila.leida_en !== null,
     })),

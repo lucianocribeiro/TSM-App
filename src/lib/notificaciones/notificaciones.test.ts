@@ -4,7 +4,7 @@ import { copy } from "@/lib/copy/es-AR";
 import { copyNotificaciones } from "@/lib/copy/notificaciones";
 import { Constants } from "@/lib/supabase/database.types";
 import { notificacionError } from "./errores";
-import { DESTINOS, MAXIMO_LISTADO } from "./tipos";
+import { destinoDe, MAXIMO_LISTADO } from "./tipos";
 import { etiquetaNotificaciones, fechaRelativa } from "./vista";
 
 vi.mock("server-only", () => ({}));
@@ -54,8 +54,19 @@ describe("types", () => {
     for (const tipo of TIPOS) {
       expect(copyNotificaciones.tipos[tipo].trim(), tipo).not.toBe("");
       // licencia_pendiente goes to Admins only; the rest to any account.
-      expect(clasificarRuta(DESTINOS[tipo]), tipo).toBe(tipo === "licencia_pendiente" ? "admin" : "autenticada");
+      for (const entidadId of [YO, null]) {
+        expect(clasificarRuta(destinoDe({ tipo, entidadId })), tipo).toBe(tipo === "licencia_pendiente" ? "admin" : "autenticada");
+      }
     }
+  });
+
+  it("the leave types for its owner lead to the leave (F3-04)", () => {
+    for (const tipo of ["licencia_aprobada", "licencia_rechazada", "licencia_comprobante_pedido"] as const) {
+      expect(destinoDe({ tipo, entidadId: YO })).toBe(`/mis-licencias/${YO}`);
+      expect(destinoDe({ tipo, entidadId: null })).toBe("/mis-licencias");
+    }
+    expect(destinoDe({ tipo: "licencia_pendiente", entidadId: YO })).toBe("/aprobaciones");
+    expect(destinoDe({ tipo: "comunicado_nuevo", entidadId: YO })).toBe("/mi-legajo");
   });
 });
 
@@ -92,7 +103,7 @@ describe("read", () => {
     };
     return { client: { from } as unknown as Parameters<typeof cargarNotificaciones>[0], consultas };
   }
-  const fila = { id: "n1", tipo: "comunicado_nuevo", creada_en: "2026-12-23T15:00:00Z", leida_en: null };
+  const fila = { id: "n1", tipo: "comunicado_nuevo", entidad_id: "e1", creada_en: "2026-12-23T15:00:00Z", leida_en: null };
 
   it("asks for the caller's latest 20, newest first, and their unread count, filtered by owner", async () => {
     const { client, consultas } = cliente([
@@ -101,8 +112,8 @@ describe("read", () => {
     ]);
     expect(await cargarNotificaciones(client, YO)).toEqual({
       items: [
-        { id: "n1", tipo: "comunicado_nuevo", creadaEn: fila.creada_en, leida: false },
-        { id: "n2", tipo: "comunicado_nuevo", creadaEn: fila.creada_en, leida: true },
+        { id: "n1", tipo: "comunicado_nuevo", entidadId: "e1", creadaEn: fila.creada_en, leida: false },
+        { id: "n2", tipo: "comunicado_nuevo", entidadId: "e1", creadaEn: fila.creada_en, leida: true },
       ],
       noLeidas: 25,
     });
