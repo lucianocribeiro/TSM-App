@@ -3,11 +3,22 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { MAXIMO_LISTADO, type NotificacionesPropias } from "./tipos";
 
+type Client = SupabaseClient<Database>;
+
+const sinLeerDe = (client: Client, yo: string) =>
+  client.from("notificaciones").select("id", { count: "exact", head: true }).eq("destinatario_id", yo).is("leida_en", null);
+
+// How many of the caller's own are unread; null when it cannot be read.
+export async function contarSinLeer(client: Client, yo: string): Promise<number | null> {
+  const { count, error } = await sinLeerDe(client, yo);
+  return error ? null : count;
+}
+
 // The caller's own notifications, with the caller's session. RLS returns
 // nobody else's, to an Admin either; the owner filter is here as well. Null
 // when a read fails.
 export async function cargarNotificaciones(
-  client: SupabaseClient<Database>,
+  client: Client,
   yo: string,
 ): Promise<NotificacionesPropias | null> {
   const [ultimas, sinLeer] = await Promise.all([
@@ -18,11 +29,7 @@ export async function cargarNotificaciones(
       .order("creada_en", { ascending: false })
       .order("id")
       .limit(MAXIMO_LISTADO),
-    client
-      .from("notificaciones")
-      .select("id", { count: "exact", head: true })
-      .eq("destinatario_id", yo)
-      .is("leida_en", null),
+    sinLeerDe(client, yo),
   ]);
   if (ultimas.error || sinLeer.error || sinLeer.count === null) return null;
   return {

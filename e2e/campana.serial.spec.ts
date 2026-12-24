@@ -5,7 +5,7 @@ import { copyNotificaciones } from "../src/lib/copy/notificaciones";
 import { adminNuevo, documentoPendiente, empleadoCompleto, registro, solicitudPendiente } from "./datos";
 import { loginAs } from "./helpers";
 import { screenshotBoth } from "./screens";
-import { localServiceClient } from "./service";
+import { localServiceClient, seedAdminClient } from "./service";
 
 // F1-11B, GAP-06 (bell): no badge at zero, the exact count, and 9+ above nine,
 // with the exact count in the accessible name. The count is global, so this
@@ -44,6 +44,18 @@ async function apartarPendientes(revisor: string, apartados: Apartados) {
   }
 }
 
+// F3-05: open leaves show in the inbox, and other accounts' pending ones are
+// in the count. No role can set a leave's state back or delete it, so the
+// ones other tests left open are closed for good, as an Admin would.
+async function cerrarLicencias() {
+  const { data } = await localServiceClient().from("licencias").select("id").in("estado", ["pendiente", "comprobante_pedido"]);
+  const admin = await seedAdminClient();
+  for (const { id } of data ?? []) {
+    const { error } = await admin.rpc("licencia_rechazar", { p_licencia: id, p_motivo: "Cerrada por la prueba de la campana" });
+    expect(error).toBeNull();
+  }
+}
+
 async function restaurar({ solicitudes, documentos }: Apartados) {
   const service = localServiceClient();
   if (solicitudes.length) await service.from("solicitudes_cambio").update({ estado: "pendiente" }).in("id", solicitudes);
@@ -63,6 +75,7 @@ test("the bell: no badge at zero, the exact count, and 9+ above nine", async ({ 
   try {
     const admin = await adminNuevo("campana-admin", cuentas.add);
     await apartarPendientes(admin.id, apartados);
+    await cerrarLicencias();
     const service = localServiceClient();
     for (const tabla of ["solicitudes_cambio", "legajo_documentos"] as const) {
       const { count } = await service.from(tabla).select("id", { count: "exact", head: true }).eq("estado", "pendiente");
@@ -98,6 +111,19 @@ test("the bell: no badge at zero, the exact count, and 9+ above nine", async ({ 
     await expect(campana(page)).toHaveAccessibleName(nombre(formatCopy(copy.campana.pendientes, { n: "11" })));
     await expect(page.getByText(formatCopy(copy.aprobaciones.bandeja.total, { n: "11" }), { exact: true })).toBeVisible();
     await screenshotBoth(page, "campana-9-mas");
+
+    // F3-05: of three open leaves, only the pending one of another account
+    // adds to the bell and to the inbox's total.
+    const licencias = await service.from("licencias").insert([
+      { empleado_id: uno.id, tipo: "salud", desde: "2027-08-02", hasta: "2027-08-03", estado: "pendiente" },
+      { empleado_id: uno.id, tipo: "salud", desde: "2027-08-05", hasta: "2027-08-06", estado: "comprobante_pedido" },
+      { empleado_id: admin.id, tipo: "salud", desde: "2027-08-02", hasta: "2027-08-03", estado: "pendiente" },
+    ]);
+    expect(licencias.error).toBeNull();
+    await page.reload();
+    await expect(campana(page)).toHaveAccessibleName(nombre(formatCopy(copy.campana.pendientes, { n: "12" })));
+    await expect(page.getByText(formatCopy(copy.aprobaciones.bandeja.total, { n: "12" }), { exact: true })).toBeVisible();
+    await expect(page.getByTestId("bandeja-item")).toHaveCount(14);
   } finally {
     await restaurar(apartados);
   }

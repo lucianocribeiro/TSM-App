@@ -55,7 +55,7 @@ describe("types", () => {
       expect(copyNotificaciones.tipos[tipo].trim(), tipo).not.toBe("");
       // licencia_pendiente goes to Admins only; the rest to any account.
       for (const entidadId of [YO, null]) {
-        expect(clasificarRuta(destinoDe({ tipo, entidadId })), tipo).toBe(tipo === "licencia_pendiente" ? "admin" : "autenticada");
+        expect(clasificarRuta(destinoDe({ tipo, entidadId }).split("?")[0]), tipo).toBe(tipo === "licencia_pendiente" ? "admin" : "autenticada");
       }
     }
   });
@@ -65,7 +65,8 @@ describe("types", () => {
       expect(destinoDe({ tipo, entidadId: YO })).toBe(`/mis-licencias/${YO}`);
       expect(destinoDe({ tipo, entidadId: null })).toBe("/mis-licencias");
     }
-    expect(destinoDe({ tipo: "licencia_pendiente", entidadId: YO })).toBe("/aprobaciones");
+    expect(destinoDe({ tipo: "licencia_pendiente", entidadId: YO })).toBe(`/aprobaciones/licencias/${YO}`);
+    expect(destinoDe({ tipo: "licencia_pendiente", entidadId: null })).toBe("/aprobaciones?tipo=licencias");
     expect(destinoDe({ tipo: "comunicado_nuevo", entidadId: YO })).toBe("/mi-legajo");
   });
 });

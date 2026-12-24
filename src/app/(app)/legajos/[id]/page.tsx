@@ -11,6 +11,8 @@ import { historialDocumentos, reemplazantes } from "@/lib/documentos/historial";
 import { resumirDocumentos } from "@/lib/documentos/resumen";
 import { cargarLegajoAdmin } from "@/lib/legajo/admin-legajos";
 import { datosLaboralesVista, formLaboralInicial } from "@/lib/legajo/laborales";
+import { listarLicenciasDe } from "@/lib/licencias/admin/datos";
+import { createClient } from "@/lib/supabase/server";
 import { nombreCompleto } from "@/lib/cuentas/listado";
 import { LegajoAdminScreen } from "./LegajoAdminScreen";
 
@@ -25,7 +27,7 @@ export default async function LegajoPage({ params }: LegajoPageProps) {
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
 
-  const data = await cargarLegajoAdmin(id);
+  const [data, licencias] = await Promise.all([cargarLegajoAdmin(id), createClient().then((client) => listarLicenciasDe(client, id))]);
   if (data === "no-encontrado") notFound();
   if (!data) {
     return (
@@ -73,6 +75,7 @@ export default async function LegajoPage({ params }: LegajoPageProps) {
       items={data.items}
       documentos={resumirDocumentos(data.documentos)}
       historial={historialDocumentos(data.documentos, nombres)}
+      licencias={licencias}
     />
   );
 }

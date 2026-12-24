@@ -20,7 +20,7 @@ const EMPLEADO = "profile_id, nombres, apellido, legajos_laborales(numero_legajo
 
 export async function cargarBandeja(adminId: string): Promise<ItemBandeja[] | null> {
   const supabase = await createClient();
-  const [solicitudes, documentos] = await Promise.all([
+  const [solicitudes, documentos, licencias] = await Promise.all([
     supabase
       .from("solicitudes_cambio")
       .select(`id, created_at, solicitudes_cambio_items (campo), legajos!inner(${EMPLEADO})`)
@@ -29,22 +29,43 @@ export async function cargarBandeja(adminId: string): Promise<ItemBandeja[] | nu
       .from("legajo_documentos")
       .select(`id, tipo, created_at, legajos!inner(${EMPLEADO})`)
       .eq("estado", "pendiente"),
+    supabase
+      .from("licencias")
+      .select(
+        `id, tipo, desde, hasta, estado, creada_en, empleado_id, licencia_comprobantes(id),
+         empleado:profiles!licencias_empleado_id_fkey(estado_cuenta, legajos(nombres, apellido, legajos_laborales(numero_legajo)))`,
+      )
+      .in("estado", ["pendiente", "comprobante_pedido"]),
   ]);
-  if (solicitudes.error || documentos.error) return null;
+  if (solicitudes.error || documentos.error || licencias.error) return null;
   return armarBandeja(
     (solicitudes.data ?? []) as SolicitudFila[],
     (documentos.data ?? []) as DocumentoPendienteFila[],
     adminId,
+    (licencias.data ?? []).map(({ empleado, empleado_id, ...fila }) => ({
+      ...fila,
+      empleado: {
+        profile_id: empleado_id,
+        nombres: empleado.legajos?.nombres ?? null,
+        apellido: empleado.legajos?.apellido ?? null,
+        legajos_laborales: empleado.legajos?.legajos_laborales ?? null,
+        profiles: { estado_cuenta: empleado.estado_cuenta },
+      },
+    })),
   );
 }
 
-// The number on the Admin's indicator; null when it cannot be read.
-export async function contarPendientes(): Promise<number | null> {
+// The number on the Admin's indicator; null when it cannot be read. The
+// leaves are the pending ones of other accounts (cuentaComoPendiente).
+export async function contarPendientes(adminId: string): Promise<number | null> {
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("pendientes_admin");
-  const fila = data?.[0];
-  if (error || !fila) return null;
-  return totalPendientes(fila);
+  const [legajo, licencias] = await Promise.all([
+    supabase.rpc("pendientes_admin"),
+    supabase.from("licencias").select("id", { count: "exact", head: true }).eq("estado", "pendiente").neq("empleado_id", adminId),
+  ]);
+  const fila = legajo.data?.[0];
+  if (legajo.error || !fila || licencias.error || licencias.count === null) return null;
+  return totalPendientes({ ...fila, licencias: licencias.count });
 }
 
 export type Empleado = {

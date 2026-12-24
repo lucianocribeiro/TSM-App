@@ -19,7 +19,7 @@ import type { NotificacionesPropias } from "@/lib/notificaciones/tipos";
 import type { Theme } from "@/lib/theme/theme";
 import { anunciarSalida } from "@/lib/sesion/salida";
 import { SesionInactividad } from "./SesionInactividad";
-import { usePendientesAprobacion } from "./usePendientesAprobacion";
+import { useNoLeidas, usePendientesAprobacion } from "./usePendientesAprobacion";
 
 type AppShellProps = {
   navItems: NavItem[];
@@ -68,7 +68,8 @@ export function AppShell({
     setMenuOculto(oculto);
   }
   const [logoutState, logoutAction, logoutPending] = useActionState(logout, null);
-  const totalPendientes = usePendientesAprobacion(pendientes);
+  const totalPendientes = usePendientesAprobacion(pendientes, notificaciones);
+  const noLeidas = useNoLeidas(notificaciones);
 
   return (
     <div className="min-h-screen">
@@ -89,7 +90,12 @@ export function AppShell({
           toLightLabel={copy.theme.toLight}
         />
         {conCampana ? (
-          <Campana notificaciones={notificaciones} pendientes={totalPendientes} onAbrir={() => setMenuOpen(false)} />
+          <Campana
+            notificaciones={notificaciones}
+            noLeidas={noLeidas}
+            pendientes={totalPendientes}
+            onAbrir={() => setMenuOpen(false)}
+          />
         ) : null}
         {/* Plain text, not a control. The full email is in the title and in
             the group's accessible name; it is truncated on screen. */}

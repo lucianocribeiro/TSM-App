@@ -65,7 +65,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const [pendientes, { excluida, misRecibosPendientes }, notificaciones] = await Promise.all([
     // The approvals count of the bell, for an Admin. pendientes_admin()
     // refuses anyone else, so the count never reaches them.
-    activaSinCambio && user.role === "admin" ? contarPendientes().then((total) => total ?? 0) : null,
+    activaSinCambio && user.role === "admin" ? contarPendientes(user.id).then((total) => total ?? 0) : null,
     leerMisRecibos(user.id),
     // The bell (F3-02): the caller's own notifications. A failed read, thrown
     // or not, leaves the bell without them and never stops the page.

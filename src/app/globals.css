@@ -102,6 +102,12 @@
  * layer) can override them, e.g. nav links that use text-rail-ink.
  */
 @layer base {
+  /* The browser draws the calendar icon (and its calendar) of a date field:
+     for the dark theme it has to be asked for the dark ones. */
+  :root[data-theme="dark"] input[type="date"] {
+    color-scheme: dark;
+  }
+
   /* A focused field stays clear of the frozen page header (PageHeader). */
   html { scroll-padding-top: 18rem; }
   body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.55; -webkit-font-smoothing: antialiased; }

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { copy } from "../src/lib/copy/es-AR";
 import { copyLicencias } from "../src/lib/copy/licencias";
+import { copyLicenciasAdmin } from "../src/lib/copy/licencias-admin";
 import { copyMisRecibos } from "../src/lib/copy/mis-recibos";
 import { copyRecibos } from "../src/lib/copy/recibos";
 import { copyTiposRecibo } from "../src/lib/copy/tipos-recibo";
@@ -68,7 +69,7 @@ function registrarErrores(page: Page, errores: string[]) {
   page.on("pageerror", (error) => errores.push(`page: ${error.message}`));
 }
 
-async function comprobarYCapturar(page: Page, nombre: string, ancho: number, tema: Theme) {
+async function comprobarYCapturar(page: Page, nombre: string, ancho: number, tema: Theme, recorte?: Pantalla["recorte"]) {
   const combinacion = `${nombre} ${ancho}px ${tema}`;
   await expect(page.locator("html"), combinacion).toHaveAttribute("data-theme", tema);
   const aplicado = await page.evaluate(() => ({
@@ -78,7 +79,12 @@ async function comprobarYCapturar(page: Page, nombre: string, ancho: number, tem
   expect(aplicado, combinacion).toEqual(FONDO[tema]);
   await assertNoSecretOnPage(page);
   await page.addStyleTag({ content: "*, *::before, *::after, *::backdrop { transition: none !important; }" });
-  await page.screenshot({ path: `${VISUAL_DIR}/${nombre}-${ancho}-${tema}.png`, fullPage: true });
+  const franja = await recorte?.(page);
+  await page.screenshot({
+    path: `${VISUAL_DIR}/${nombre}-${ancho}-${tema}.png`,
+    fullPage: true,
+    ...(franja ? { clip: { x: 0, y: franja.y, width: ancho, height: franja.alto } } : {}),
+  });
 }
 
 // The page does not scroll sideways. On failure, the message names the
@@ -109,7 +115,17 @@ type Pantalla = {
   abrir: (page: Page) => Promise<void>;
   trasCargar?: (page: Page) => Promise<void>;
   lista: (page: Page) => Locator;
+  // A band of the page to capture, for a screen inside a long page.
+  recorte?: (page: Page) => Promise<{ y: number; alto: number }>;
 };
+
+// From just above an element to the end of the page.
+async function desde(page: Page, elemento: Locator) {
+  const caja = (await elemento.boundingBox())!;
+  const { scroll, total } = await page.evaluate(() => ({ scroll: window.scrollY, total: document.documentElement.scrollHeight }));
+  const y = Math.max(0, Math.floor(caja.y + scroll - 24));
+  return { y, alto: total - y };
+}
 
 // F2-04: an Admin on a draft receipts period with one named employee row.
 // CR-8: tipos seeds those receipts for the employee (one line each), and
@@ -264,6 +280,13 @@ async function abrirLicencias(page: Page, etiqueta: string, estados: readonly Es
   const admin = await adminNuevo(`visual-${etiqueta}-admin`, cuentas.add);
   const empleado = await createE2EUser(`visual-${etiqueta}`);
   cuentas.add(empleado.id);
+  const ids = await sembrarLicencias(empleado, admin, estados);
+  await loginAs(page, empleado);
+  await page.goto("/mis-licencias");
+  return ids;
+}
+
+async function sembrarLicencias(empleado: { id: string }, admin: { id: string }, estados: readonly EstadoLicencia[]): Promise<string[]> {
   const service = localServiceClient();
   const ids: string[] = [];
   for (const [i, estado] of estados.entries()) {
@@ -294,10 +317,37 @@ async function abrirLicencias(page: Page, etiqueta: string, estados: readonly Es
       .insert({ licencia_id: id, archivo_path: `${empleado.id}/${id}/${randomUUID()}.pdf`, subido_por: empleado.id });
     expect(comprobante.error).toBeNull();
   }
-  await loginAs(page, empleado);
-  await page.goto("/mis-licencias");
   return ids;
 }
+
+// F3-05: an Admin and an employee, both with a name, and the employee's
+// leaves in the given states. Signed in as the Admin.
+async function abrirLicenciasAdmin(page: Page, etiqueta: string, estados: readonly EstadoLicencia[]) {
+  const admin = await adminNuevo(`visual-${etiqueta}-admin`, cuentas.add);
+  await fillLegajo(admin.id, { nombres: "Marta", apellido: "Visual Admin" });
+  const empleado = await empleadoCompleto(`visual-${etiqueta}`, cuentas.add);
+  const ids = await sembrarLicencias(empleado, admin, estados);
+  await loginAs(page, admin);
+  return { admin, empleado, ids };
+}
+
+// The inbox lists every open item, oldest first: these four come before any
+// other test's.
+async function abrirBandeja(page: Page) {
+  const { admin, empleado } = await abrirLicenciasAdmin(page, "bandeja", []);
+  await solicitudPendiente(empleado, [{ campo: "telefono_celular", valor_propuesto: "11 2222-3333" }], "2020-01-02T12:00:00Z");
+  const abiertas = await localServiceClient().from("licencias").insert([
+    { empleado_id: empleado.id, tipo: "vacaciones", desde: "2027-02-01", hasta: "2027-02-14", estado: "pendiente", creada_en: "2020-01-03T12:00:00Z" },
+    { empleado_id: empleado.id, tipo: "examen", desde: "2027-03-08", hasta: "2027-03-08", estado: "comprobante_pedido", creada_en: "2020-01-04T12:00:00Z" },
+    { empleado_id: admin.id, tipo: "salud", desde: "2027-02-10", hasta: "2027-02-11", estado: "pendiente", creada_en: "2020-01-05T12:00:00Z" },
+  ]);
+  expect(abiertas.error).toBeNull();
+  await page.goto("/aprobaciones");
+}
+const abrirMotivo = async (page: Page) => {
+  await page.getByRole("button", { name: copyLicenciasAdmin.detalle.rechazar, exact: true }).click();
+  await page.getByLabel(copyLicenciasAdmin.motivo.label, { exact: true }).fill(MOTIVOS.rechazada!);
+};
 
 const PANTALLAS: Pantalla[] = [
   {
@@ -754,6 +804,56 @@ const PANTALLAS: Pantalla[] = [
     },
     lista: (page) => page.getByTestId("historial-licencia").nth(1),
   },
+  // F3-05: the Admin's side.
+  {
+    nombre: "aprobaciones-licencias",
+    abrir: abrirBandeja,
+    lista: (page) => page.getByText(copyLicenciasAdmin.bandeja.tuPedido, { exact: true }),
+    recorte: async () => ({ y: 0, alto: 1000 }),
+  },
+  {
+    nombre: "licencia-admin-pendiente",
+    abrir: async (page) => {
+      const { ids } = await abrirLicenciasAdmin(page, "licencia-admin", ["pendiente"]);
+      await page.goto(`/aprobaciones/licencias/${ids[0]}`);
+    },
+    lista: (page) => page.getByTestId("acciones-licencia"),
+  },
+  {
+    nombre: "licencia-admin-rechazar",
+    abrir: async (page) => {
+      const { ids } = await abrirLicenciasAdmin(page, "licencia-rechazar", ["pendiente"]);
+      await page.goto(`/aprobaciones/licencias/${ids[0]}`);
+    },
+    trasCargar: abrirMotivo,
+    lista: (page) => page.getByRole("dialog", { name: copyLicenciasAdmin.rechazarDialogo.title }),
+  },
+  {
+    nombre: "legajo-licencias",
+    abrir: async (page) => {
+      const { empleado } = await abrirLicenciasAdmin(page, "legajo-licencias", ["pendiente", "comprobante_pedido", "aprobada", "rechazada", "cancelada"]);
+      await page.goto(`/legajos/${empleado.id}`);
+    },
+    lista: (page) => page.getByTestId("licencia-legajo").nth(4),
+    recorte: (page) => desde(page, page.getByTestId("licencias-legajo")),
+  },
+  {
+    nombre: "legajo-cargar-licencia",
+    abrir: async (page) => {
+      const { empleado } = await abrirLicenciasAdmin(page, "legajo-cargar", []);
+      await page.goto(`/legajos/${empleado.id}`);
+    },
+    trasCargar: async (page) => {
+      const f = copyLicencias.formulario;
+      await page.getByRole("button", { name: copyLicenciasAdmin.legajo.cargar }).click();
+      await page.getByLabel(f.tipo, { exact: true }).selectOption("vacaciones");
+      await page.getByLabel(f.desde, { exact: true }).fill("2027-03-10");
+      await page.getByLabel(f.hasta, { exact: true }).fill("2027-03-12");
+      await page.getByLabel(f.archivosLabel).setInputFiles({ name: "nota-firmada.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 visual") });
+    },
+    lista: (page) => page.getByTestId("archivo-elegido"),
+    recorte: (page) => desde(page, page.getByRole("form", { name: copyLicenciasAdmin.formulario.title })),
+  },
 ];
 
 for (const pantalla of PANTALLAS) {
@@ -768,7 +868,7 @@ for (const pantalla of PANTALLAS) {
         await page.reload();
         await pantalla.trasCargar?.(page);
         await expect(pantalla.lista(page)).toBeVisible();
-        await comprobarYCapturar(page, pantalla.nombre, ancho, tema);
+        await comprobarYCapturar(page, pantalla.nombre, ancho, tema, pantalla.recorte);
       }
     }
     expect(errores).toEqual([]);

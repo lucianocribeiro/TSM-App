@@ -1238,7 +1238,7 @@ export const copy = {
     bandeja: {
       kicker: "Administración",
       title: "Aprobaciones",
-      intro: "Cambios de datos y documentos que enviaron los empleados, del más antiguo al más reciente.",
+      intro: "Cambios de datos, documentos y pedidos de licencia, del más antiguo al más reciente.",
       loading: "Cargando aprobaciones…",
       vacio: "No hay nada pendiente de aprobación.",
       listaFallo: "No pudimos cargar las aprobaciones. Actualizá la página para intentar de nuevo.",

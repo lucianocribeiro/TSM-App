@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { copy } from "@/lib/copy/es-AR";
 import { copyLicencias } from "@/lib/copy/licencias";
+import { copyLicenciasAdmin } from "@/lib/copy/licencias-admin";
 import { copyMisRecibos } from "@/lib/copy/mis-recibos";
 import { copyNotificaciones } from "@/lib/copy/notificaciones";
 import { copyRecibos } from "@/lib/copy/recibos";
@@ -106,6 +107,7 @@ const estadoFirmas = await import("@/app/(app)/recibos/estado/actions");
 const misRecibos = await import("@/app/(app)/mis-recibos/actions");
 const misLicencias = await import("@/app/(app)/mis-licencias/actions");
 const inclusion = await import("@/app/(app)/configuracion/recibos/actions");
+const licenciasAdmin = await import("@/app/(app)/aprobaciones/licencias/actions");
 const notificaciones = await import("@/lib/notificaciones/actions");
 const auth = await import("./actions");
 
@@ -191,6 +193,8 @@ const subida = { tipo: "dni_frente", fileName: "dni.pdf", mimeType: "application
 const pathDe = (profileId: string) => `${profileId}/dni_frente/${FILE_ID}.pdf`;
 const reciboPath = `${EMPLEADO}/${ID}/${FILE_ID}.pdf`;
 const ML = "app/(app)/mis-licencias/actions.ts#";
+const AL = "app/(app)/aprobaciones/licencias/actions.ts#";
+const conMotivo = { licenciaId: ID, motivo: "Falta el certificado" };
 const pedido = { tipo: "salud", desde: "2027-01-04", hasta: "2027-01-05", nota: "" };
 const subidaLicencia = { licenciaId: ID, fileName: "a.pdf", mimeType: "application/pdf", sizeBytes: 120 };
 const licenciaPath = `${EMPLEADO}/${ID}/${FILE_ID}.pdf`;
@@ -457,6 +461,24 @@ const CASOS: Caso[] = [
   caso(`${ML}verComprobanteLicencia`, "empleado", misLicencias.verComprobanteLicencia, { comprobanteId: ID }, [...raiz({ comprobanteId: ID }), { comprobanteId: ID, path: licenciaPath }], copyLicencias.errors.verFallo),
 
   // The bell (F3-02)
+  // Aprobaciones: leaves (F3-05)
+  caso(`${AL}aprobarLicencia`, "admin", licenciasAdmin.aprobarLicencia, { licenciaId: ID }, [...raiz({ licenciaId: ID }), { licenciaId: ID, estado: "aprobada" }], copyLicenciasAdmin.errors.aprobarFallo),
+  caso(`${AL}rechazarLicencia`, "admin", licenciasAdmin.rechazarLicencia, conMotivo, raiz(conMotivo), copyLicenciasAdmin.errors.rechazarFallo),
+  caso(`${AL}pedirComprobanteDeLicencia`, "admin", licenciasAdmin.pedirComprobanteDeLicencia, conMotivo, raiz(conMotivo), copyLicenciasAdmin.errors.pedirComprobanteFallo),
+  caso(`${AL}cargarLicencia`, "admin", licenciasAdmin.cargarLicencia, { empleadoId: ID, ...pedido }, [...raiz({ empleadoId: ID, ...pedido }), { empleadoId: ID, ...pedido, estado: "pendiente" }], copyLicenciasAdmin.errors.cargarFallo),
+  caso(`${AL}prepararComprobanteAdmin`, "admin", licenciasAdmin.prepararComprobanteAdmin, subidaLicencia, [...raiz(subidaLicencia), { ...subidaLicencia, path: licenciaPath }], copyLicencias.errors.subirFallo),
+  caso(`${AL}registrarComprobanteAdmin`, "admin", licenciasAdmin.registrarComprobanteAdmin, { licenciaId: ID, path: licenciaPath }, raiz({ licenciaId: ID, path: licenciaPath }), copyLicencias.errors.subirFallo),
+  caso(`${AL}descartarComprobanteAdmin`, "admin", licenciasAdmin.descartarComprobanteAdmin, { path: licenciaPath }, raiz({ path: licenciaPath }), copyLicencias.errors.subirFallo),
+  caso(`${AL}verComprobanteAdmin`, "admin", licenciasAdmin.verComprobanteAdmin, { licenciaId: ID, comprobanteId: ID }, [...raiz({ licenciaId: ID, comprobanteId: ID }), { licenciaId: ID, comprobanteId: ID, path: licenciaPath }], copyLicencias.errors.verFallo),
+  {
+    // No input: any argument is refused.
+    clave: "lib/notificaciones/actions.ts#contarNotificacionesSinLeer",
+    rol: "empleado",
+    llamar: (args) => notificaciones.contarNotificacionesSinLeer(...(args as unknown[])),
+    valido: [],
+    extras: [[{}], [{ destinatario_id: ID }], [undefined]],
+    rechazo: fallo(copyNotificaciones.cargaFallo),
+  },
   caso("lib/notificaciones/actions.ts#marcarNotificacionLeida", "empleado", notificaciones.marcarNotificacionLeida, { id: ID }, [...raiz({ id: ID }), { id: ID, leida_en: "2026-01-01T00:00:00Z" }], e.notificaciones),
   caso("lib/notificaciones/actions.ts#marcarTodasNotificacionesLeidas", "empleado", notificaciones.marcarTodasNotificacionesLeidas, {}, [...raiz({}), { destinatario_id: ID }], e.notificaciones),
 
@@ -508,7 +530,7 @@ describe("strict inputs", () => {
     const claves = [...CASOS.map((c) => c.clave), ...EXENTAS].sort();
     expect(new Set(claves).size).toBe(claves.length);
     expect(claves).toEqual(inventario);
-    expect(inventario).toHaveLength(65);
+    expect(inventario).toHaveLength(74);
   });
 
   describe.each(CASOS.map((c) => [c.clave, c] as const))("%s", (_clave, c) => {

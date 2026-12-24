@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { armarBandeja, rutaItem, type EmpleadoFila } from "./bandeja";
+import { armarBandeja, cuentaComoPendiente, filtrarBandeja, filtroDe, rutaFiltro, rutaItem, type EmpleadoFila } from "./bandeja";
 
 const ADMIN = "admin-1";
 const empleado = (id: string, estado: "activa" | "inactiva" = "activa"): EmpleadoFila => ({
@@ -33,5 +33,44 @@ describe("armarBandeja", () => {
   it("links each item to its detail", () => {
     expect(rutaItem({ clase: "solicitud", id: "x" })).toBe("/aprobaciones/solicitudes/x");
     expect(rutaItem({ clase: "documento", id: "y" })).toBe("/aprobaciones/documentos/y");
+    expect(rutaItem({ clase: "licencia", id: "z" })).toBe("/aprobaciones/licencias/z");
+  });
+});
+
+describe("leaves in the inbox (F3-05)", () => {
+  const licencia = (id: string, dia: number, de: string, estado: "pendiente" | "comprobante_pedido") => ({
+    id,
+    tipo: "salud" as const,
+    desde: "2027-01-04",
+    hasta: "2027-01-05",
+    estado,
+    creada_en: `2026-09-${dia}T10:00:00+00:00`,
+    licencia_comprobantes: [{ id: "c1" }, { id: "c2" }],
+    empleado: empleado(de),
+  });
+  const items = armarBandeja(
+    [{ id: "s1", created_at: "2026-09-18T10:00:00+00:00", solicitudes_cambio_items: [{ campo: "hijos" }], legajos: empleado(ADMIN) }],
+    [],
+    ADMIN,
+    [licencia("l3", 20, ADMIN, "pendiente"), licencia("l1", 17, "e1", "pendiente"), licencia("l2", 19, "e2", "comprobante_pedido")],
+  );
+
+  it("mixes them with the rest, oldest first", () => {
+    expect(items.map((item) => item.id)).toEqual(["l1", "s1", "l2", "l3"]);
+    expect(items[0]).toMatchObject({ clase: "licencia", tipo: "salud", comprobantes: 2, propio: false, nombre: "Prueba e1" });
+    expect(items[3]).toMatchObject({ propio: true });
+  });
+
+  it("counts other accounts' pending ones only; change requests always", () => {
+    expect(items.filter(cuentaComoPendiente).map((item) => item.id)).toEqual(["l1", "s1"]);
+  });
+
+  it("filters by type, from the URL", () => {
+    expect(filtrarBandeja(items, "todas")).toHaveLength(4);
+    expect(filtrarBandeja(items, "legajo").map((item) => item.id)).toEqual(["s1"]);
+    expect(filtrarBandeja(items, "licencias").map((item) => item.id)).toEqual(["l1", "l2", "l3"]);
+    expect([undefined, "x", ["licencias"], "licencias", "legajo"].map(filtroDe)).toEqual(["todas", "todas", "todas", "licencias", "legajo"]);
+    expect(rutaFiltro("todas")).toBe("/aprobaciones");
+    expect(rutaFiltro("licencias")).toBe("/aprobaciones?tipo=licencias");
   });
 });

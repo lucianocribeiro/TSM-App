@@ -18,6 +18,8 @@ const APROBACIONES_PATH = "/aprobaciones";
 type CampanaProps = {
   // The caller's own notifications; null when they could not be read.
   notificaciones: NotificacionesPropias | null;
+  // How many are unread: the layout's count, or a later one asked on navigation.
+  noLeidas: number;
   // An Admin's pending approvals, added to the badge and linked at the top of
   // the panel. Null: not an Admin.
   pendientes: number | null;
@@ -27,7 +29,7 @@ type CampanaProps = {
 
 // The bell and its panel. The panel is not modal: Escape, a click outside or
 // focus leaving it closes it.
-export function Campana({ notificaciones, pendientes, onAbrir }: CampanaProps) {
+export function Campana({ notificaciones, noLeidas, pendientes, onAbrir }: CampanaProps) {
   const router = useRouter();
   const panelId = useId();
   const raiz = useRef<HTMLDivElement>(null);
@@ -38,7 +40,6 @@ export function Campana({ notificaciones, pendientes, onAbrir }: CampanaProps) {
   const [marcando, setMarcando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abierto = abiertoEn !== null;
-  const noLeidas = notificaciones?.noLeidas ?? 0;
 
   function cerrar() {
     setAbiertoEn(null);

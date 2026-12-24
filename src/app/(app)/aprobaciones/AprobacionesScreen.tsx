@@ -3,24 +3,42 @@ import { Banner } from "@/components/ui/Banner";
 import { buttonClassName } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
+import { SegmentedNav } from "@/components/ui/SegmentedNav";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { rowClassName, Table, Td, Th } from "@/components/ui/Table";
-import { rutaItem, type ItemBandeja } from "@/lib/aprobaciones/bandeja";
+import {
+  cuentaComoPendiente,
+  filtrarBandeja,
+  FILTROS,
+  rutaFiltro,
+  rutaItem,
+  type FiltroBandeja,
+  type ItemBandeja,
+} from "@/lib/aprobaciones/bandeja";
 import { mensajeResultado, type ResultadoDecision } from "@/lib/aprobaciones/resultado";
 import { copy } from "@/lib/copy/es-AR";
 import { formatCopy } from "@/lib/copy/format";
+import { copyLicencias } from "@/lib/copy/licencias";
+import { copyLicenciasAdmin } from "@/lib/copy/licencias-admin";
 import { formatearFechaHora } from "@/lib/format/fecha";
+import { etiquetaEstado } from "@/lib/licencias/admin/vista";
+import { textoComprobantes, textoDias, textoRango } from "@/lib/licencias/vista";
+import { EstadoLicencia } from "../mis-licencias/EstadoLicencia";
 
 const t = copy.aprobaciones.bandeja;
+const l = copyLicenciasAdmin.bandeja;
 
 type AprobacionesScreenProps = {
+  // Every open item; the filter is applied here.
   items: ItemBandeja[];
+  filtro: FiltroBandeja;
   listaFallo: boolean;
   // The decision just made, confirmed here.
   resultado: ResultadoDecision | null;
 };
 
-export function AprobacionesScreen({ items, listaFallo, resultado }: AprobacionesScreenProps) {
+export function AprobacionesScreen({ items: todos, filtro, listaFallo, resultado }: AprobacionesScreenProps) {
+  const items = filtrarBandeja(todos, filtro);
   return (
     <>
       <PageHeader kicker={t.kicker} title={t.title} />
@@ -31,6 +49,11 @@ export function AprobacionesScreen({ items, listaFallo, resultado }: Aprobacione
             <span data-testid="resultado-decision">{mensajeResultado(resultado)}</span>
           </Banner>
         ) : null}
+        <SegmentedNav
+          label={l.filtroLabel}
+          items={FILTROS.map((key) => ({ key, href: rutaFiltro(key), label: l.filtros[key] }))}
+          actual={filtro}
+        />
         {listaFallo ? (
           <Panel>
             <p role="alert" className="text-accent-deep">
@@ -45,7 +68,7 @@ export function AprobacionesScreen({ items, listaFallo, resultado }: Aprobacione
           </Panel>
         ) : (
           <>
-            <p className="text-[12.5px] text-ink-soft tabular-nums">{formatCopy(t.total, { n: String(items.length) })}</p>
+            <p className="text-[12.5px] text-ink-soft tabular-nums">{formatCopy(t.total, { n: String(items.filter(cuentaComoPendiente).length) })}</p>
             <Table>
               <thead>
                 <tr>
@@ -68,10 +91,25 @@ export function AprobacionesScreen({ items, listaFallo, resultado }: Aprobacione
   );
 }
 
-function descripcion(item: ItemBandeja): string {
+function descripcion(item: Exclude<ItemBandeja, { clase: "licencia" }>): string {
   if (item.clase === "documento") return formatCopy(t.tipoDocumento, { documento: copy.documentos.tipos[item.tipo] });
   const grupos = item.grupos.map((grupo) => copy.miLegajo.grupos[grupo]).join(", ");
   return formatCopy(t.tipoSolicitud, { grupos });
+}
+
+function LicenciaResumen({ item }: { item: Extract<ItemBandeja, { clase: "licencia" }> }) {
+  return (
+    <div className="flex min-w-[230px] flex-col items-start gap-1.5">
+      <span>{formatCopy(l.tipo, { tipo: copyLicencias.tipos[item.tipo] })}</span>
+      <span className="text-[12.5px] tabular-nums text-ink-soft">
+        {formatCopy(l.fechas, { rango: textoRango(item.desde, item.hasta), dias: textoDias(item.desde, item.hasta) })}
+      </span>
+      <span className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink-soft">
+        <EstadoLicencia estado={item.estado} etiqueta={etiquetaEstado(item.estado)} />
+        {textoComprobantes(item.comprobantes)}
+      </span>
+    </div>
+  );
 }
 
 function ItemRow({ item }: { item: ItemBandeja }) {
@@ -85,15 +123,19 @@ function ItemRow({ item }: { item: ItemBandeja }) {
         <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[12.5px] text-ink-soft tabular-nums">
           {item.numeroLegajo ? <span>{formatCopy(t.numeroLegajo, { numero: item.numeroLegajo })}</span> : null}
           {item.dadoDeBaja ? <StatusBadge label={t.dadoDeBaja} tone="secondary" /> : null}
-          {item.propio ? <StatusBadge label={t.propio} tone="secondary" /> : null}
+          {item.propio ? <StatusBadge label={item.clase === "licencia" ? l.tuPedido : t.propio} tone="secondary" /> : null}
         </div>
       </Td>
-      <Td>{descripcion(item)}</Td>
+      <Td>{item.clase === "licencia" ? <LicenciaResumen item={item} /> : descripcion(item)}</Td>
       <Td className="whitespace-nowrap tabular-nums text-ink-soft">{formatearFechaHora(item.enviadoEn)}</Td>
       <Td>
-        <Link href={href} prefetch={false} className={buttonClassName("secondary", "whitespace-nowrap")}>
-          {t.revisar}
-        </Link>
+        {item.clase === "licencia" && item.propio ? (
+          <span className="text-[12.5px] italic text-ink-soft">{l.tuPedidoNota}</span>
+        ) : (
+          <Link href={href} prefetch={false} className={buttonClassName("secondary", "whitespace-nowrap")}>
+            {t.revisar}
+          </Link>
+        )}
       </Td>
     </tr>
   );
