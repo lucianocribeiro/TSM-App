@@ -131,6 +131,236 @@ export type Database = {
           },
         ]
       }
+      comunicado_adjuntos: {
+        Row: {
+          archivo_path: string
+          comunicado_id: string
+          id: string
+          subido_en: string
+          subido_por: string
+        }
+        Insert: {
+          archivo_path: string
+          comunicado_id: string
+          id?: string
+          subido_en?: string
+          subido_por: string
+        }
+        Update: {
+          archivo_path?: string
+          comunicado_id?: string
+          id?: string
+          subido_en?: string
+          subido_por?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "comunicado_adjuntos_comunicado_id_fkey"
+            columns: ["comunicado_id"]
+            isOneToOne: false
+            referencedRelation: "comunicados"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comunicado_adjuntos_subido_por_fkey"
+            columns: ["subido_por"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      comunicado_destinatarios: {
+        Row: {
+          comunicado_id: string
+          profile_id: string
+        }
+        Insert: {
+          comunicado_id: string
+          profile_id: string
+        }
+        Update: {
+          comunicado_id?: string
+          profile_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "comunicado_destinatarios_comunicado_id_fkey"
+            columns: ["comunicado_id"]
+            isOneToOne: false
+            referencedRelation: "comunicados"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comunicado_destinatarios_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      comunicado_lecturas: {
+        Row: {
+          comunicado_id: string
+          leido_en: string
+          profile_id: string
+          version: number
+        }
+        Insert: {
+          comunicado_id: string
+          leido_en?: string
+          profile_id: string
+          version: number
+        }
+        Update: {
+          comunicado_id?: string
+          leido_en?: string
+          profile_id?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "comunicado_lecturas_comunicado_id_fkey"
+            columns: ["comunicado_id"]
+            isOneToOne: false
+            referencedRelation: "comunicados"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comunicado_lecturas_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      comunicados: {
+        Row: {
+          area_id: string | null
+          area_lista: Database["public"]["Enums"]["catalogo_lista"] | null
+          audiencia: Database["public"]["Enums"]["comunicado_audiencia"]
+          cuerpo: string
+          editado_en: string | null
+          editado_por: string | null
+          id: string
+          publicado_en: string
+          publicado_por: string
+          sucursal_id: string | null
+          sucursal_lista: Database["public"]["Enums"]["catalogo_lista"] | null
+          titulo: string
+          version: number
+        }
+        Insert: {
+          area_id?: string | null
+          area_lista?: Database["public"]["Enums"]["catalogo_lista"] | null
+          audiencia: Database["public"]["Enums"]["comunicado_audiencia"]
+          cuerpo: string
+          editado_en?: string | null
+          editado_por?: string | null
+          id: string
+          publicado_en?: string
+          publicado_por: string
+          sucursal_id?: string | null
+          sucursal_lista?: Database["public"]["Enums"]["catalogo_lista"] | null
+          titulo: string
+          version?: number
+        }
+        Update: {
+          area_id?: string | null
+          area_lista?: Database["public"]["Enums"]["catalogo_lista"] | null
+          audiencia?: Database["public"]["Enums"]["comunicado_audiencia"]
+          cuerpo?: string
+          editado_en?: string | null
+          editado_por?: string | null
+          id?: string
+          publicado_en?: string
+          publicado_por?: string
+          sucursal_id?: string | null
+          sucursal_lista?: Database["public"]["Enums"]["catalogo_lista"] | null
+          titulo?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "comunicados_area_fkey"
+            columns: ["area_id", "area_lista"]
+            isOneToOne: false
+            referencedRelation: "catalogo_items"
+            referencedColumns: ["id", "lista"]
+          },
+          {
+            foreignKeyName: "comunicados_editado_por_fkey"
+            columns: ["editado_por"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comunicados_publicado_por_fkey"
+            columns: ["publicado_por"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comunicados_sucursal_fkey"
+            columns: ["sucursal_id", "sucursal_lista"]
+            isOneToOne: false
+            referencedRelation: "catalogo_items"
+            referencedColumns: ["id", "lista"]
+          },
+        ]
+      }
+      comunicados_borrados: {
+        Row: {
+          audiencia: Database["public"]["Enums"]["comunicado_audiencia"]
+          borrado_en: string
+          borrado_por: string
+          comunicado_id: string
+          id: string
+          publicado_en: string
+          publicado_por: string
+          titulo: string
+        }
+        Insert: {
+          audiencia: Database["public"]["Enums"]["comunicado_audiencia"]
+          borrado_en?: string
+          borrado_por: string
+          comunicado_id: string
+          id?: string
+          publicado_en: string
+          publicado_por: string
+          titulo: string
+        }
+        Update: {
+          audiencia?: Database["public"]["Enums"]["comunicado_audiencia"]
+          borrado_en?: string
+          borrado_por?: string
+          comunicado_id?: string
+          id?: string
+          publicado_en?: string
+          publicado_por?: string
+          titulo?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "comunicados_borrados_borrado_por_fkey"
+            columns: ["borrado_por"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comunicados_borrados_publicado_por_fkey"
+            columns: ["publicado_por"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       cuenta_eventos: {
         Row: {
           actor_id: string
@@ -1400,6 +1630,44 @@ export type Database = {
         Args: { p_profile_id: string }
         Returns: undefined
       }
+      comunicado_borrar: { Args: { p_id: string }; Returns: string[] }
+      comunicado_editar: {
+        Args: {
+          p_adjuntos_nuevos?: string[]
+          p_adjuntos_quitar?: string[]
+          p_area?: string
+          p_audiencia: Database["public"]["Enums"]["comunicado_audiencia"]
+          p_cuerpo: string
+          p_id: string
+          p_personas?: string[]
+          p_sucursal?: string
+          p_titulo: string
+        }
+        Returns: string[]
+      }
+      comunicado_marcar_leido: { Args: { p_id: string }; Returns: undefined }
+      comunicado_publicar: {
+        Args: {
+          p_adjuntos?: string[]
+          p_area?: string
+          p_audiencia: Database["public"]["Enums"]["comunicado_audiencia"]
+          p_cuerpo: string
+          p_id: string
+          p_personas?: string[]
+          p_sucursal?: string
+          p_titulo: string
+        }
+        Returns: string
+      }
+      comunicados_audiencia: {
+        Args: never
+        Returns: {
+          area_id: string
+          comunicado_id: string
+          sucursal_id: string
+        }[]
+      }
+      comunicados_visibles: { Args: never; Returns: string[] }
       confirmar_cambio_password: { Args: never; Returns: undefined }
       crear_solicitud: {
         Args: { p_items: Json; p_legajo_id: string }
@@ -1629,6 +1897,7 @@ export type Database = {
         | "convenio"
         | "tarea"
         | "categoria"
+      comunicado_audiencia: "todas" | "area" | "sucursal" | "personas"
       cuenta_estado: "activa" | "inactiva"
       cuenta_evento_tipo:
         | "creacion"
@@ -1668,6 +1937,7 @@ export type Database = {
         | "licencia_rechazada"
         | "licencia_comprobante_pedido"
         | "comunicado_nuevo"
+        | "comunicado_editado"
       recibo_estado: "pendiente" | "firmado"
       recibo_inclusion_accion: "incluir" | "excluir"
       recibo_override_motivo: "dni_no_encontrado" | "no_verificable" | "sin_dni"
@@ -1821,6 +2091,7 @@ export const Constants = {
         "tarea",
         "categoria",
       ],
+      comunicado_audiencia: ["todas", "area", "sucursal", "personas"],
       cuenta_estado: ["activa", "inactiva"],
       cuenta_evento_tipo: [
         "creacion",
@@ -1865,6 +2136,7 @@ export const Constants = {
         "licencia_rechazada",
         "licencia_comprobante_pedido",
         "comunicado_nuevo",
+        "comunicado_editado",
       ],
       recibo_estado: ["pendiente", "firmado"],
       recibo_inclusion_accion: ["incluir", "excluir"],

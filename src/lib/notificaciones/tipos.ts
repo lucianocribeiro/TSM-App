@@ -21,8 +21,8 @@ export const MAXIMO_LISTADO = 20;
 
 // Where each type leads: a leave's owner to its detail (F3-04), or to their
 // list if the notification names no leave; an Admin to the request in
-// Aprobaciones, or to its leaves (F3-05). F3-08 updates the last one (PRD
-// Fase 3 §5).
+// Aprobaciones, or to its leaves (F3-05). F3-08 updates the last two
+// (PRD Fase 3 §5).
 const MIS_LICENCIAS_PATH = "/mis-licencias";
 const miLicencia = (entidadId: string | null) => (entidadId ? `${MIS_LICENCIAS_PATH}/${entidadId}` : MIS_LICENCIAS_PATH);
 
@@ -33,6 +33,7 @@ const DESTINOS: Record<NotificacionTipo, (entidadId: string | null) => string> =
   licencia_rechazada: miLicencia,
   licencia_comprobante_pedido: miLicencia,
   comunicado_nuevo: () => HOME_PATH,
+  comunicado_editado: () => HOME_PATH,
 };
 
 export function destinoDe({ tipo, entidadId }: Pick<Notificacion, "tipo" | "entidadId">): string {
