@@ -44,6 +44,7 @@ export type Copy = {
     recibos: string;
     misRecibos: string;
     misLicencias: string;
+    ausencias: string;
     // {label}: the item's name, {n}: the count.
     misRecibosPendiente: string;
     misRecibosPendientes: string;
@@ -208,8 +209,10 @@ export type Copy = {
     sinNombre: string;
     sinDato: string;
     dadoDeBaja: string;
-    // The one KPI card of the list (PRD Fase 2 RF-22, F2-06).
+    // The KPI cards of the list: "Recibos sin firmar" (PRD Fase 2 RF-22,
+    // F2-06) and "En licencia" (F3-06).
     kpi: { label: string; recibosSinFirmar: string; verEstado: string; cargando: string; fallo: string };
+    kpiLicencia: { label: string; enLicencia: string; ver: string; cargando: string; fallo: string };
     detalle: {
       kicker: string;
       volver: string;
@@ -814,6 +817,7 @@ export const copy = {
     recibos: "Recibos",
     misRecibos: "Mis Recibos",
     misLicencias: "Licencias",
+    ausencias: "Ausencias",
     misRecibosPendiente: "{label}, 1 pendiente de firma",
     misRecibosPendientes: "{label}, {n} pendientes de firma",
     cambiarPassword: "Cambiar contraseña",
@@ -984,6 +988,13 @@ export const copy = {
       verEstado: "Ver estado de firmas",
       cargando: "Contando recibos sin firmar…",
       fallo: "No pudimos contar los recibos sin firmar. Actualizá la página para volver a intentar.",
+    },
+    kpiLicencia: {
+      label: "Indicador de licencias",
+      enLicencia: "En licencia",
+      ver: "Ver ausencias del mes",
+      cargando: "Contando personas en licencia…",
+      fallo: "No pudimos contar las personas en licencia. Actualizá la página para volver a intentar.",
     },
     detalle: {
       kicker: "Legajo",

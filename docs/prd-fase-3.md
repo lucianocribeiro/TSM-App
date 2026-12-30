@@ -1,14 +1,14 @@
-# PRD Fase 3 v0.5 — Licencias, comunicados y cierre de producción
+# PRD Fase 3 v0.6 — Licencias, comunicados y cierre de producción
 
 | Field | Value |
 |---|---|
 | Project | APP - TSM — Portal "Mi TSM" (Tecno San Martín) |
 | Phase | Fase 3 |
-| Status | Draft (v0.5), created by `TSM-F3-02`, pieces described by `TSM-F3-02-FIX-01`, licencias in detail by `TSM-F3-03`, Mis licencias by `TSM-F3-04`, the Admin's side by `TSM-F3-05` |
-| Sources | Prompts `TSM-F3-02` (Luciano's decisions for the phase), `TSM-F3-02-FIX-01` (the pieces) `TSM-F3-03` (licencias), `TSM-F3-04` (Mis licencias) and `TSM-F3-05` (the Admin's side), PRD Fase 2 v1.5, Constitution v0.20 |
-| Date | 24/12/2026 |
+| Status | Draft (v0.6), created by `TSM-F3-02`, pieces described by `TSM-F3-02-FIX-01`, licencias in detail by `TSM-F3-03`, Mis licencias by `TSM-F3-04`, the Admin's side by `TSM-F3-05`, the calendar by `TSM-F3-06` |
+| Sources | Prompts `TSM-F3-02` (Luciano's decisions for the phase), `TSM-F3-02-FIX-01` (the pieces) `TSM-F3-03` (licencias), `TSM-F3-04` (Mis licencias), `TSM-F3-05` (the Admin's side) and `TSM-F3-06` (the calendar), PRD Fase 2 v1.5, Constitution v0.20 |
+| Date | 30/12/2026 |
 
-Change log: v0.5 — F3-05 in detail (§3.9): the inbox with its filter and count, the Admin's detail, the legajo section and its form, and the Admin's sweep; Luciano's decision that entering a leave for someone lives in that person's legajo; the bell's counts follow the navigation (RF-36) and `licencia_pendiente` leads to the request (TSM-F3-05). v0.4 — F3-04 in detail (§3.8): screens, upload flow, messages, sweep and the policies for unregistered files; the destinations of the owner's leave notifications (TSM-F3-04). v0.3 — F3-03 in detail (§3.3 to §3.7): states and transitions, who can do what, notes and reasons, proofs, overlap, notifications and purge; Luciano's decisions on cancelling with a proof requested, the optional note and the mandatory reason; what F3-04 and F3-05 must keep (TSM-F3-03). v0.2 — the pieces F3-03 to F3-09 and F3-12 to F3-14 described (§2), no decision changed (TSM-F3-02-FIX-01). v0.1 — first draft: objective, pieces, Luciano's decisions on licencias, aprobación, comunicados, retención and notificaciones; the notifications infrastructure in detail (F3-02).
+Change log: v0.6 — F3-06 in detail (§3.10): the monthly calendar of approved leaves, its filters and the «En licencia» card; Luciano's decisions: only Admins see the calendar, filters by Área, Sede and Tipo, approved leaves only (TSM-F3-06). v0.5 — F3-05 in detail (§3.9): the inbox with its filter and count, the Admin's detail, the legajo section and its form, and the Admin's sweep; Luciano's decision that entering a leave for someone lives in that person's legajo; the bell's counts follow the navigation (RF-36) and `licencia_pendiente` leads to the request (TSM-F3-05). v0.4 — F3-04 in detail (§3.8): screens, upload flow, messages, sweep and the policies for unregistered files; the destinations of the owner's leave notifications (TSM-F3-04). v0.3 — F3-03 in detail (§3.3 to §3.7): states and transitions, who can do what, notes and reasons, proofs, overlap, notifications and purge; Luciano's decisions on cancelling with a proof requested, the optional note and the mandatory reason; what F3-04 and F3-05 must keep (TSM-F3-03). v0.2 — the pieces F3-03 to F3-09 and F3-12 to F3-14 described (§2), no decision changed (TSM-F3-02-FIX-01). v0.1 — first draft: objective, pieces, Luciano's decisions on licencias, aprobación, comunicados, retención and notificaciones; the notifications infrastructure in detail (F3-02).
 
 ---
 
@@ -28,8 +28,8 @@ In-app notifications (F3-02) serve the first two.
 | F3-02 | In-app notifications: table, functions, bell for every active account (§5). F3-03 creates the first ones | Done |
 | F3-03 | **Esquema de licencias:** leave types, requests, states (pendiente, comprobante pedido, aprobado, rechazado, cancelado), private bucket for the proofs, functions to ask, cancel, attach a proof, approve, reject, ask for a proof and enter a leave as Admin, and the notifications they create. Typed refusal in `purgar_cuenta` for the new tables (§3.3 to §3.7) | Done |
 | F3-04 | **Empleado:** ask for a leave with an optional proof, attach it later while pending, cancel while pending, and their own history («Mis licencias») (§3.8) | Done |
-| F3-05 | **Admin:** leave requests in the Aprobaciones inbox with a filter by type; approve, reject or ask for a proof; enter a leave on behalf of an employee (approved at once); notification to the employee. Updates the destinations of the leave notifications and how the badge updates on navigation (§3.9) | This piece |
-| F3-06 | **Calendario de ausencias:** monthly view of the approved leaves with filters, and the «En licencia» card in Legajos. Who sees it is confirmed in this piece | To build |
+| F3-05 | **Admin:** leave requests in the Aprobaciones inbox with a filter by type; approve, reject or ask for a proof; enter a leave on behalf of an employee (approved at once); notification to the employee. Updates the destinations of the leave notifications and how the badge updates on navigation (§3.9) | Done |
+| F3-06 | **Calendario de ausencias:** monthly view of the approved leaves with filters by Área, Sede and Tipo, and the «En licencia» card in Legajos. Only Admins see it (§3.10) | This piece |
 | F3-07 | **Esquema de comunicados:** announcements, audience (every active account or specific accounts), attachments, a read record per account and the `comunicado_nuevo` notification | To build |
 | F3-08 | **Comunicados:** the Admin publishes; each account sees its list with read and unread ones and gets the notification. Updates the destination of `comunicado_nuevo` | To build |
 | F3-09 | **Seguridad de producción:** review of the HTTP headers and full dependency audit | To do |
@@ -125,6 +125,21 @@ No migration: the screens use the functions of §3.3.
 - **Legajo.** The Admin's view of a legajo has a section «Licencias» with all of that person's, latest first, each leading to the detail. **«Cargar licencia» lives there** (Luciano's decision). It is not shown in the Admin's own legajo, which points to «Licencias» instead, nor for a deactivated account. If some file fails, the leave stays entered and the screen says so.
 - **Proofs.** The upload flow of §3.8, in that person's folder and with the Admin's session. The Admin's Server Actions are separate from the owner's, which still reach only the caller's own leaves. A link is only signed for a registered proof of the leave asked for.
 - **Sweep.** Opening the detail of someone else's leave removes the files that same Admin uploaded to it, never registered and older than 15 minutes.
+
+### 3.10 Calendario de ausencias (F3-06)
+
+Admin only and read only. No migration: an active Admin's RLS already reads every leave.
+
+**Luciano's decisions:** only Admins see the calendar; it filters by Área, Sede and Tipo; it shows approved leaves only.
+
+- **Page (`/ausencias`).** Menu entry «Ausencias», after Legajos, for Admins. It shows the `aprobada` leaves that share a day with the month, both ends included, those that start before it or end after it too. The current month and today are Argentina's.
+- **People.** Shown by the name in their legajo, or their email; never an id. With the Área and Sede of their legajo. A deactivated account's leaves are shown, marked «Desactivada».
+- **Wide screens (from 900px).** A row per person with a leave in the month, by name, and a column per day. A leave is one bar over its days, with a mark per type and its name, or its short form when it does not fit, and a legend. Weekends and today are marked. If the month does not fit, the grid scrolls inside its box with the names in view.
+- **Narrow screens.** A list per person: «Tipo · desde – hasta (N días)», the whole leave's days.
+- **Detail.** Each leave opens `/aprobaciones/licencias/[id]` (§3.9).
+- **Filters.** Área and Sede offer the values of Legajos' filters; they combine. The month and the filters live in the URL (`?mes=AAAA-MM&area=…&sede=…&tipo=…`). A malformed or unknown value is ignored: the current month, or no such filter. «Limpiar filtros» keeps the month.
+- **Empty.** «No hay ausencias aprobadas en este mes.»; with filters, «No hay ausencias aprobadas en este mes con esos filtros.».
+- **«En licencia» in Legajos.** How many people with an active account have an approved leave that covers today. It opens the current month.
 
 ## 4. Comunicados internos (Luciano's decisions)
 

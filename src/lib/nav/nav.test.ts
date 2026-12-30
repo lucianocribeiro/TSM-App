@@ -22,16 +22,17 @@ describe("getNavItems", () => {
     expect(delAdmin.filter((item) => item.badge).map((item) => [item.href, item.badge])).toEqual([["/mis-recibos", "3"]]);
   });
 
-  it("shows Mi Legajo, Mis Recibos (CR-8), Licencias (F3-04), Legajos, Aprobaciones, Recibos, Usuarios and Configuración to an admin, numbered in order", () => {
+  it("shows Mi Legajo, Mis Recibos (CR-8), Licencias (F3-04), Legajos, Ausencias (F3-06), Aprobaciones, Recibos, Usuarios and Configuración to an admin, numbered in order", () => {
     expect(getNavItems("admin")).toEqual([
       { href: "/mi-legajo", label: copy.nav.miLegajo, number: "01" },
       { href: "/mis-recibos", label: copy.nav.misRecibos, number: "02" },
       { href: "/mis-licencias", label: copy.nav.misLicencias, number: "03" },
       { href: "/legajos", label: copy.nav.legajos, number: "04" },
-      { href: "/aprobaciones", label: copy.nav.aprobaciones, number: "05" },
-      { href: "/recibos", label: copy.nav.recibos, number: "06" },
-      { href: "/usuarios", label: copy.nav.usuarios, number: "07" },
-      { href: "/configuracion", label: copy.nav.configuracion, number: "08" },
+      { href: "/ausencias", label: copy.nav.ausencias, number: "05" },
+      { href: "/aprobaciones", label: copy.nav.aprobaciones, number: "06" },
+      { href: "/recibos", label: copy.nav.recibos, number: "07" },
+      { href: "/usuarios", label: copy.nav.usuarios, number: "08" },
+      { href: "/configuracion", label: copy.nav.configuracion, number: "09" },
     ]);
   });
 });
@@ -52,6 +53,14 @@ describe("getNavItems: accounts excluded from payslips (CR-10)", () => {
   it("Configuración (and so Recibos de sueldo) is in the Admin menu only", () => {
     expect(getNavItems("empleado").map((item) => item.href)).not.toContain("/configuracion");
     expect(getNavItems("admin").map((item) => item.href)).toContain("/configuracion");
+  });
+});
+
+describe("getNavItems: Ausencias (F3-06)", () => {
+  it("is in the Admin menu only, after Legajos", () => {
+    expect(getNavItems("empleado").map((item) => item.href)).not.toContain("/ausencias");
+    const hrefs = getNavItems("admin").map((item) => item.href);
+    expect(hrefs.indexOf("/ausencias")).toBe(hrefs.indexOf("/legajos") + 1);
   });
 });
 

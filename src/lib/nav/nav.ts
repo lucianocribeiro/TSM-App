@@ -25,6 +25,8 @@ const entries: Array<{ href: string; label: string; roles: AppRole[] }> = [
   // F3-04: every active account asks for its own leaves.
   { href: "/mis-licencias", label: copy.nav.misLicencias, roles: ["empleado", "admin"] },
   { href: "/legajos", label: copy.nav.legajos, roles: ["admin"] },
+  // F3-06: the calendar of approved leaves.
+  { href: "/ausencias", label: copy.nav.ausencias, roles: ["admin"] },
   { href: "/aprobaciones", label: copy.nav.aprobaciones, roles: ["admin"] },
   { href: "/recibos", label: copy.nav.recibos, roles: ["admin"] },
   { href: "/usuarios", label: copy.nav.usuarios, roles: ["admin"] },

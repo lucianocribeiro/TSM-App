@@ -37,7 +37,7 @@ test("Legajos: the card shows the count, links to Estado de firmas, and goes dow
   await page.goto("/legajos");
   await expect(tarjeta(page)).toContainText(copy.legajos.kpi.recibosSinFirmar);
   await expect(tarjeta(page).locator("dd").first()).toHaveText(String(antes));
-  await expect(page.locator("[data-kpi]")).toHaveCount(1);
+  await expect(page.locator("[data-kpi]")).toHaveCount(2);
   await screenshotBoth(page, "legajos-recibos-sin-firmar");
 
   // The employee signs their only pending receipt, in their own session.
