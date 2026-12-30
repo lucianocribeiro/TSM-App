@@ -46,6 +46,7 @@ This document wins over `CLAUDE.md`, skills and prompts in any conflict. Changes
 ## 6. Menu (Fase 1)
 - Mi Legajo (Empleado and Admin).
 - Legajos (Admin only).
+- Ausencias (Admin only): the monthly calendar of approved leaves (Fase 3).
 - Aprobaciones (Admin only): the approvals inbox; also reached from the pending-approvals indicator.
 - Usuarios (Admin only).
 - Configuración (Admin only): the lists used by the legajo (Área, Puesto, Sucursal, Convenio, Tarea, Categoría) and their change history.

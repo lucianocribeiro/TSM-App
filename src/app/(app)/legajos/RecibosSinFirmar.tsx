@@ -5,7 +5,7 @@ import { contarEmpleadosConRecibosSinFirmar } from "@/lib/recibos/estado";
 
 const t = copy.legajos.kpi;
 
-// The one KPI card of Legajos (PRD Fase 2 RF-22, F2-06 decision 7): employees
+// A KPI card of Legajos (PRD Fase 2 RF-22, F2-06 decision 7): employees
 // with at least one unsigned receipt in a published or closed period, any
 // period. A server component streamed apart from the list (Suspense in the
 // page), so a slow or failed count never holds or breaks the list. Zero is

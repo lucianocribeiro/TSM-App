@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { copy } from "../src/lib/copy/es-AR";
+import { copyAusencias } from "../src/lib/copy/ausencias";
 import { copyLicencias } from "../src/lib/copy/licencias";
 import { copyLicenciasAdmin } from "../src/lib/copy/licencias-admin";
 import { copyMisRecibos } from "../src/lib/copy/mis-recibos";
@@ -344,6 +345,37 @@ async function abrirBandeja(page: Page) {
   expect(abiertas.error).toBeNull();
   await page.goto("/aprobaciones");
 }
+
+// F3-06: a month with every type of leave, one that comes from the month
+// before, one that goes on in the next, and a deactivated account. Leaves
+// stay in the database, so each test and retry has its own January: these
+// all start on a Friday, and the two screens show the same month.
+const ENEROS = [2044, 2049, 2055, 2066, 2072, 2077, 2083, 2094];
+async function abrirAusencias(page: Page, etiqueta: string) {
+  const { title, retry } = test.info();
+  const anio = ENEROS[(etiqueta === "ausencias" ? 0 : 1) + (title.startsWith("visual") ? 0 : 2) + 4 * Math.min(retry, 1)];
+  const fecha = (dia: number) => new Date(Date.UTC(anio, 0, dia)).toISOString().slice(0, 10);
+  const personas = [
+    { nombres: "Ana", licencias: [["vacaciones", 6, 17], ["examen", 23, 23]] },
+    { nombres: "Bruno", area: { area: "Administración", puesto: "Otros" }, licencias: [["salud", -2, 4], ["maternidad_paternidad", 20, 40]] },
+    { nombres: "Carla", desactivada: true, licencias: [["vacaciones", 12, 14]] },
+    { nombres: "Diego", licencias: [["matrimonio", 8, 17], ["fallecimiento_familiar", 25, 27]] },
+  ] as const;
+  const service = localServiceClient();
+  for (const persona of personas) {
+    const empleado = await empleadoCompleto(`visual-${etiqueta}`, cuentas.add);
+    await fillLegajo(empleado.id, { nombres: persona.nombres, apellido: "Prueba Visual" });
+    if ("area" in persona) await fillLaboral(empleado.id, { numero_legajo: `VA-${empleado.id.slice(0, 8)}`, ...persona.area });
+    const { error } = await service.from("licencias").insert(
+      persona.licencias.map(([tipo, desde, hasta]) => ({ empleado_id: empleado.id, tipo, desde: fecha(desde), hasta: fecha(hasta), estado: "aprobada" as const })),
+    );
+    expect(error).toBeNull();
+    if ("desactivada" in persona) expect((await service.from("profiles").update({ estado_cuenta: "inactiva" }).eq("id", empleado.id)).error).toBeNull();
+  }
+  await loginAs(page, await adminNuevo(`visual-${etiqueta}-admin`, cuentas.add));
+  await page.goto(`/ausencias?mes=${fecha(1).slice(0, 7)}`);
+}
+
 const abrirMotivo = async (page: Page) => {
   await page.getByRole("button", { name: copyLicenciasAdmin.detalle.rechazar, exact: true }).click();
   await page.getByLabel(copyLicenciasAdmin.motivo.label, { exact: true }).fill(MOTIVOS.rechazada!);
@@ -388,8 +420,9 @@ const PANTALLAS: Pantalla[] = [
       await loginAs(page, await adminNuevo("visual-legajos", cuentas.add));
       await page.goto("/legajos");
     },
-    // F2-06: with the "Recibos sin firmar" card.
-    lista: (page) => page.locator('[data-kpi="recibos-sin-firmar"]'),
+    // With the cards "Recibos sin firmar" (F2-06) and "En licencia" (F3-06).
+    trasCargar: (page) => expect(page.locator('[data-kpi="recibos-sin-firmar"]')).toBeVisible(),
+    lista: (page) => page.locator('[data-kpi="en-licencia"]'),
   },
   {
     nombre: "legajo-detalle",
@@ -859,6 +892,32 @@ const PANTALLAS: Pantalla[] = [
     },
     lista: (page) => page.getByTestId("archivo-elegido"),
     recorte: (page) => desde(page, page.getByRole("form", { name: copyLicenciasAdmin.formulario.title })),
+  },
+  // F3-06: the Admin's calendar of approved leaves.
+  {
+    nombre: "ausencias",
+    abrir: (page) => abrirAusencias(page, "ausencias"),
+    lista: (page) => page.getByText(copyAusencias.desactivada, { exact: true }).filter({ visible: true }).first(),
+  },
+  {
+    nombre: "ausencias-filtros",
+    abrir: (page) => abrirAusencias(page, "ausencias-filtros"),
+    trasCargar: async (page) => {
+      const filtros = page.getByRole("search", { name: copyAusencias.filtros.label });
+      await filtros.getByLabel(copyAusencias.filtros.area, { exact: true }).selectOption({ label: "Ventas" });
+      await expect(page).toHaveURL(/[?&]area=/);
+      await filtros.getByLabel(copyAusencias.filtros.tipo, { exact: true }).selectOption("vacaciones");
+      await expect(page).toHaveURL(/&tipo=vacaciones$/);
+    },
+    lista: (page) => page.getByTestId(/^ausencia-(fila|tarjeta)$/).filter({ visible: true }).first(),
+  },
+  {
+    nombre: "ausencias-vacio",
+    abrir: async (page) => {
+      await loginAs(page, await adminNuevo("visual-ausencias-vacio", cuentas.add));
+      await page.goto("/ausencias?mes=2099-07");
+    },
+    lista: (page) => page.getByTestId("ausencias-vacio"),
   },
 ];
 

@@ -65,6 +65,15 @@ const recibosAdmin = [
   },
 ];
 
+// F3-06: the calendar of approved leaves (its copy, its modules and its
+// route) is Admin only.
+const ausenciasAdmin = [
+  {
+    group: ["**/ausencias", "**/ausencias/**", "./ausencias"],
+    message: "Ausencias is Admin only: employee routes and shared modules must not import it (F3-06).",
+  },
+];
+
 // F2-04, F2-05: the receipts privileged storage client is shared by the
 // Admin's Carga de recibos and the employee's Mis Recibos server logic, and
 // only those two modules may import it; each authorizes its caller first.
@@ -154,7 +163,7 @@ const eslintConfig = defineConfig([
     rules: {
       "no-restricted-imports": [
         "error",
-        { ...serviceRole, patterns: [...serviceRole.patterns, ...grupoE, ...recibosAdmin, ...pdfLibs, ...privilegiado] },
+        { ...serviceRole, patterns: [...serviceRole.patterns, ...grupoE, ...recibosAdmin, ...ausenciasAdmin, ...pdfLibs, ...privilegiado] },
       ],
     },
   },
@@ -165,7 +174,7 @@ const eslintConfig = defineConfig([
     rules: {
       "no-restricted-imports": [
         "error",
-        { ...serviceRole, patterns: [...serviceRole.patterns, ...grupoE, ...recibosAdmin, ...pdfLibs] },
+        { ...serviceRole, patterns: [...serviceRole.patterns, ...grupoE, ...recibosAdmin, ...ausenciasAdmin, ...pdfLibs] },
       ],
     },
   },

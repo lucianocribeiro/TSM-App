@@ -30,6 +30,8 @@ export const RUTAS = [
   { patron: "/legajos", clase: "admin" },
   { patron: "/legajos/exportaciones", clase: "admin" },
   { patron: "/legajos/[id]", clase: "admin" },
+  // F3-06: the calendar of approved leaves.
+  { patron: "/ausencias", clase: "admin" },
   { patron: "/usuarios", clase: "admin" },
   { patron: "/usuarios/[id]", clase: "admin" },
   { patron: "/aprobaciones", clase: "admin" },
@@ -48,7 +50,7 @@ export const RUTAS = [
 
 // Admin sections: anything below them is Admin only as well, even a path
 // with no page (it then gets the not-found page, but only for an Admin).
-const SECCIONES_ADMIN = ["/legajos", "/usuarios", "/aprobaciones", "/configuracion", "/recibos"];
+const SECCIONES_ADMIN = ["/legajos", "/ausencias", "/usuarios", "/aprobaciones", "/configuracion", "/recibos"];
 
 function coincide(patron: string, pathname: string): boolean {
   const a = patron.split("/");

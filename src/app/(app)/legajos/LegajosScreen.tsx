@@ -34,7 +34,8 @@ type LegajosScreenProps = {
   // The Configuración lists, for the filter options.
   items: CatalogoItem[];
   listaFallo: boolean;
-  // The "Recibos sin firmar" card, streamed by the page (PRD Fase 2 RF-22).
+  // The cards "Recibos sin firmar" (PRD Fase 2 RF-22) and "En licencia"
+  // (F3-06), streamed by the page.
   kpi?: ReactNode;
 };
 

@@ -32,6 +32,11 @@
 // neither Mi Legajo's nor Mis licencias' client chunks (list and detail) may
 // carry them; as a control, the Admin's leave detail and the Legajo detail
 // must.
+//
+// F3-06 adds the Ausencias texts (src/lib/copy/ausencias.ts): no employee
+// route's client chunks (Mi Legajo, Mis Recibos, Mis licencias) may carry
+// them. As a control, the filters' texts must be in the /ausencias route's
+// chunks, and the calendar's, rendered on the server only, in a server chunk.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -71,6 +76,12 @@ export const ESTADO_PROHIBIDOS = ["Estado de firmas", "Verificación de DNI", "A
 // step by src/lib/licencias/admin/admin.test.ts.
 export const LICENCIAS_PROHIBIDOS = ["Esperando comprobante", "Pedir un comprobante", "Esta persona no tiene licencias."];
 
+// Ausencias texts (src/lib/copy/ausencias.ts, F3-06), kept in step by
+// src/lib/ausencias/ausencias.test.ts.
+export const AUSENCIAS_FILTROS = ["Filtros de ausencias", "Tipo de licencia"];
+export const AUSENCIAS_CALENDARIO = ["Calendario de ausencias de {mes}", "No hay ausencias aprobadas en este mes."];
+export const AUSENCIAS_PROHIBIDOS = [...AUSENCIAS_FILTROS, ...AUSENCIAS_CALENDARIO];
+
 // Strings only the PDF libraries carry: pdf-lib's encrypted-input error and
 // pdf.js's structure error.
 export const MARCAS_PDF = ["Input document to `PDFDocument.load` is encrypted", "Invalid PDF structure"];
@@ -84,6 +95,7 @@ const CONTROL_RECIBOS = "/(app)/recibos/page";
 const MIS_RECIBOS = "/(app)/mis-recibos/page";
 const CONTROL_ESTADO = "/(app)/recibos/estado/page";
 const MIS_LICENCIAS = ["/(app)/mis-licencias/page", "/(app)/mis-licencias/[id]/page"];
+const CONTROL_AUSENCIAS = "/(app)/ausencias/page";
 const CONTROL_LICENCIAS = ["/(app)/aprobaciones/licencias/[id]/page", CONTROL];
 
 // The text and its \u-escaped form (a minifier may escape non-ASCII).
@@ -177,6 +189,15 @@ function main() {
     (ruta) => new Set(buscarProhibidos(chunksDeRuta(nextDir, ruta), LICENCIAS_PROHIBIDOS).map((h) => h.texto)).size === LICENCIAS_PROHIBIDOS.length,
   );
   if (!licenciasControlOk) console.log("  control failed: the Admin's leave texts were not found in the Admin's chunks.");
+  const ausenciasProhibidos = [RUTA, MIS_RECIBOS, ...MIS_LICENCIAS].flatMap((ruta) =>
+    buscarProhibidos(chunksDeRuta(nextDir, ruta), AUSENCIAS_PROHIBIDOS).map((h) => ({ ...h, ruta })),
+  );
+  for (const { chunk, texto, ruta } of ausenciasProhibidos) console.log(`  found Ausencias text "${texto}" in ${ruta} chunk ${chunk}`);
+  const encontrados = (chunks, textos) => new Set(buscarProhibidos(chunks, textos).map((h) => h.texto)).size;
+  const ausenciasControlOk =
+    encontrados(chunksDeRuta(nextDir, CONTROL_AUSENCIAS), AUSENCIAS_FILTROS) === AUSENCIAS_FILTROS.length &&
+    encontrados(archivosJs(path.join(nextDir, "server")), AUSENCIAS_CALENDARIO) === AUSENCIAS_CALENDARIO.length;
+  if (!ausenciasControlOk) console.log("  control failed: the Ausencias texts were not found in the /ausencias or the server chunks.");
   const pdfCliente = buscarProhibidos(clientes, MARCAS_PDF);
   const pdfServidor = new Set(buscarProhibidos(archivosJs(path.join(nextDir, "server")), MARCAS_PDF).map((h) => h.texto)).size === MARCAS_PDF.length;
   for (const { chunk, texto } of pdfCliente) console.log(`  PDF library marker "${texto}" found in client chunk ${chunk}`);
@@ -200,6 +221,8 @@ function main() {
     !estadoControlOk ||
     licenciasProhibidos.length > 0 ||
     !licenciasControlOk ||
+    ausenciasProhibidos.length > 0 ||
+    !ausenciasControlOk ||
     pdfCliente.length > 0 ||
     !pdfServidor ||
     zipCliente.length > 0 ||
@@ -214,6 +237,7 @@ function main() {
   console.log("Bundle check passed: no Carga de recibos texts in Mis Recibos' client chunks.");
   console.log("Bundle check passed: no Estado de firmas texts in Mi Legajo's or Mis Recibos' client chunks (control found them in /recibos/estado).");
   console.log("Bundle check passed: no Admin leave texts in Mi Legajo's or Mis licencias' client chunks (control found them in the Admin's).");
+  console.log("Bundle check passed: no Ausencias texts in Mi Legajo's, Mis Recibos' or Mis licencias' client chunks (control found them in /ausencias and server side).");
   console.log("Bundle check passed: the PDF libraries are in no client chunk (control found them server side).");
   console.log("Bundle check passed: the ZIP writer is in no client chunk (control found it server side).");
 }
