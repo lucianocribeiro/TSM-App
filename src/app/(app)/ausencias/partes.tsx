@@ -11,12 +11,12 @@ const t = copyAusencias;
 // The Admin's detail of a leave.
 export const rutaLicencia = (id: string) => `/aprobaciones/licencias/${id}`;
 
-// Área and Sede of a person, and whether the account is deactivated.
+// Área and Sucursal of a person, and whether the account is deactivated.
 export function DatosPersona({ fila }: { fila: FilaCalendario }) {
   const sinDato = copy.legajos.sinDato;
   return (
     <>
-      <span className="text-[12px] text-ink-soft">{formatCopy(t.ubicacion, { area: fila.area ?? sinDato, sede: fila.sede ?? sinDato })}</span>
+      <span className="text-[12px] text-ink-soft">{formatCopy(t.ubicacion, { area: fila.area ?? sinDato, sucursal: fila.sucursal ?? sinDato })}</span>
       {fila.desactivada ? <StatusBadge label={t.desactivada} tone="secondary" /> : null}
     </>
   );

@@ -14,7 +14,7 @@ export type CopyAusencias = {
   // {mes}: the month's name, {anio}.
   mes: string;
   navegacion: { label: string; anterior: string; siguiente: string; hoy: string };
-  filtros: { label: string; area: string; sede: string; tipo: string; todas: string; todos: string; limpiar: string };
+  filtros: { label: string; area: string; sucursal: string; tipo: string; todas: string; todos: string; limpiar: string };
   calendario: string;
   lista: string;
   persona: string;
@@ -28,7 +28,7 @@ export type CopyAusencias = {
   diaHoy: string;
   hoy: string;
   finDeSemana: string;
-  // {area}, {sede}.
+  // {area}, {sucursal}.
   ubicacion: string;
   // {tipo}, {rango}, {dias}.
   licencia: string;
@@ -48,7 +48,7 @@ export const copyAusencias: CopyAusencias = {
   filtros: {
     label: "Filtros de ausencias",
     area: "Área",
-    sede: "Sede",
+    sucursal: "Sucursal",
     tipo: "Tipo de licencia",
     todas: "Todas",
     todos: "Todos",
@@ -71,7 +71,7 @@ export const copyAusencias: CopyAusencias = {
   diaHoy: "{dia}, hoy",
   hoy: "Hoy",
   finDeSemana: "Fin de semana",
-  ubicacion: "{area} · {sede}",
+  ubicacion: "{area} · {sucursal}",
   licencia: "{tipo} · {rango} ({dias})",
   desactivada: "Desactivada",
   sinNombre: "Sin nombre cargado",

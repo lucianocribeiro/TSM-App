@@ -48,8 +48,8 @@ beforeAll(async () => {
   ana = await createTestUser(service, "ausencias-ana");
   beto = await createTestUser(service, "ausencias-beto");
   sinNombre = await createTestUser(service, "ausencias-sin-nombre");
-  for (const [user, nombres] of [[ana, "Ana"], [beto, "Beto"]] as const) {
-    expect((await service.from("legajos").update({ nombres, apellido: "Ausencias" }).eq("profile_id", user.id)).error).toBeNull();
+  for (const [user, nombres, apellido] of [[ana, "Ana", "Bermúdez"], [beto, "Beto", "Ausencias"]] as const) {
+    expect((await service.from("legajos").update({ nombres, apellido }).eq("profile_id", user.id)).error).toBeNull();
   }
   await escribirLaboral(service, await legajoIdDe(service, ana.id), await laboralCompleto(service, "AUS"));
   ventas = await itemId(service, "area", "Ventas");
@@ -104,22 +104,22 @@ describe("an Admin's calendar", () => {
     const datos = await cargarAusencias({ mes: MES });
     expect(datos?.mes).toBe(MES);
     const filas = new Map(datos!.filas.map((fila) => [fila.nombre, fila]));
-    // By name; without one, by email, never an id.
-    expect([...filas.keys()].sort()).toEqual(["Ana Ausencias", "Beto Ausencias", sinNombre.email].sort());
-    expect(filas.get("Ana Ausencias")).toMatchObject({ area: "Ventas", sede: "Casa Central", desactivada: false });
-    expect(filas.get("Ana Ausencias")!.licencias.map((l) => l.id)).toEqual([cruza, examen]);
-    expect(filas.get("Ana Ausencias")!.licencias[0].tramo).toEqual({ inicio: 1, fin: 1, sigueAntes: true, sigueDespues: false });
+    // In the order of Legajos; without a name, by email and last, never an id.
+    expect([...filas.keys()]).toEqual(["Beto Ausencias", "Ana Bermúdez", sinNombre.email]);
+    expect(filas.get("Ana Bermúdez")).toMatchObject({ area: "Ventas", sucursal: "Casa Central", desactivada: false });
+    expect(filas.get("Ana Bermúdez")!.licencias.map((l) => l.id)).toEqual([cruza, examen]);
+    expect(filas.get("Ana Bermúdez")!.licencias[0].tramo).toEqual({ inicio: 1, fin: 1, sigueAntes: true, sigueDespues: false });
     expect(filas.get("Beto Ausencias")).toMatchObject({ desactivada: true, area: null, licencias: [{ id: larga }] });
     expect(filas.get(sinNombre.email)!.licencias.map((l) => l.id)).toEqual([suya]);
   });
 
   it("filters, together too; unknown values are ignored", async () => {
     como(admin);
-    expect(await nombres({ mes: MES, area: ventas })).toEqual(["Ana Ausencias"]);
-    expect(await nombres({ mes: MES, sede: central, tipo: "examen" })).toEqual(["Ana Ausencias"]);
+    expect(await nombres({ mes: MES, area: ventas })).toEqual(["Ana Bermúdez"]);
+    expect(await nombres({ mes: MES, sucursal: central, tipo: "examen" })).toEqual(["Ana Bermúdez"]);
     expect(await nombres({ mes: MES, area: ventas, tipo: "salud" })).toEqual([]);
     expect(await nombres({ mes: MES, tipo: "salud" })).toEqual(["Beto Ausencias"]);
-    expect(await nombres({ mes: MES, area: "x", sede: ventas, tipo: "nada" })).toHaveLength(3);
+    expect(await nombres({ mes: MES, area: "x", sucursal: ventas, tipo: "nada" })).toHaveLength(3);
     const datos = await cargarAusencias({ mes: "2041-13" }, new Date("2041-04-01T02:59:00Z"));
     expect(datos?.mes).toBe(MES);
   });

@@ -2,6 +2,7 @@ import { copyAusencias } from "@/lib/copy/ausencias";
 import { formatCopy } from "@/lib/copy/format";
 import { copyLicencias } from "@/lib/copy/licencias";
 import { formatearFecha } from "@/lib/format/fecha";
+import { filtrarLegajos, FILTROS_INICIALES, type LegajoListItem } from "@/lib/legajo/listado";
 import type { LicenciaEstado, LicenciaTipo } from "@/lib/licencias/tipos";
 import type { Database } from "@/lib/supabase/database.types";
 import type { FiltrosAusencias } from "./filtros";
@@ -18,16 +19,32 @@ export type PersonaLeida = {
   nombre: string;
   areaId: string | null;
   area: string | null;
-  sedeId: string | null;
-  sede: string | null;
+  sucursalId: string | null;
+  sucursal: string | null;
   desactivada: boolean;
+  // The place in Legajos' order; null without a name in the legajo.
+  orden: number | null;
 };
+
+// The place of each person with a name in the order of the Legajos list
+// (surname, then name), deactivated accounts included.
+export function ordenDeLegajos(legajos: readonly LegajoListItem[]): Map<string, number> {
+  const conNombre = legajos.filter((legajo) => legajo.nombre);
+  return new Map(filtrarLegajos(conNombre, { ...FILTROS_INICIALES, mostrarBajas: true }).map((legajo, i) => [legajo.profileId, i]));
+}
+
+// Those without a name last, by what is shown.
+function compararPersonas(a: FilaCalendario, b: FilaCalendario): number {
+  if (a.orden !== null && b.orden !== null) return a.orden - b.orden;
+  if (a.orden !== null || b.orden !== null) return a.orden !== null ? -1 : 1;
+  return a.nombre.localeCompare(b.nombre, "es-AR") || a.empleadoId.localeCompare(b.empleadoId);
+}
 
 export type LicenciaMes = Pick<LicenciaLeida, "id" | "tipo" | "desde" | "hasta"> & { tramo: Tramo };
 export type FilaCalendario = PersonaLeida & { empleadoId: string; licencias: LicenciaMes[] };
 
 // One row per person with an approved leave in the month that passes the
-// filters, by name; each one's leaves by start date.
+// filters, in the order of Legajos; each one's leaves by start date.
 export function armarCalendario(
   mes: string,
   licencias: readonly LicenciaLeida[],
@@ -41,15 +58,13 @@ export function armarCalendario(
     if (!tramo || !persona) continue;
     if (filtros.tipo && tipo !== filtros.tipo) continue;
     if (filtros.area && persona.areaId !== filtros.area) continue;
-    if (filtros.sede && persona.sedeId !== filtros.sede) continue;
+    if (filtros.sucursal && persona.sucursalId !== filtros.sucursal) continue;
     const fila = filas.get(empleadoId) ?? { ...persona, empleadoId, licencias: [] };
     fila.licencias.push({ id, tipo, desde, hasta, tramo });
     filas.set(empleadoId, fila);
   }
   for (const fila of filas.values()) fila.licencias.sort((a, b) => a.desde.localeCompare(b.desde));
-  return [...filas.values()].sort(
-    (a, b) => a.nombre.localeCompare(b.nombre, "es-AR") || a.empleadoId.localeCompare(b.empleadoId),
-  );
+  return [...filas.values()].sort(compararPersonas);
 }
 
 // "En licencia" (Legajos): the people with an active account and an approved

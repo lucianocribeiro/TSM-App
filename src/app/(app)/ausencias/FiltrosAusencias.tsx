@@ -13,7 +13,7 @@ import { LICENCIA_TIPOS } from "@/lib/licencias/tipos";
 const t = copyAusencias.filtros;
 const TIPOS = LICENCIA_TIPOS.map((tipo) => ({ value: tipo, label: copyLicencias.tipos[tipo] }));
 
-type FiltrosAusenciasProps = { mes: string; filtros: Filtros; opciones: { area: Opcion[]; sede: Opcion[] } };
+type FiltrosAusenciasProps = { mes: string; filtros: Filtros; opciones: { area: Opcion[]; sucursal: Opcion[] } };
 
 // The filters, like those of Legajos. Each change goes to the URL and the
 // server answers with the filtered month; until then the controls already
@@ -39,11 +39,11 @@ export function FiltrosAusencias({ mes, filtros, opciones }: FiltrosAusenciasPro
           options={opciones.area}
         />
         <Select
-          label={t.sede}
+          label={t.sucursal}
           placeholder={t.todas}
-          value={elegidos.sede}
-          onChange={(event) => aplicar({ ...elegidos, sede: event.target.value })}
-          options={opciones.sede}
+          value={elegidos.sucursal}
+          onChange={(event) => aplicar({ ...elegidos, sucursal: event.target.value })}
+          options={opciones.sucursal}
         />
         <Select
           label={t.tipo}

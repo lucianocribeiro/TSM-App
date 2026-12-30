@@ -9,7 +9,7 @@ import type { Opcion } from "@/lib/legajo/laborales";
 import { opcionesFiltro } from "@/lib/legajo/listado";
 import type { Database } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
-import { armarCalendario, contarEnLicencia, type FilaCalendario, type LicenciaLeida, type PersonaLeida } from "./calendario";
+import { armarCalendario, contarEnLicencia, ordenDeLegajos, type FilaCalendario, type LicenciaLeida, type PersonaLeida } from "./calendario";
 import { filtrosPedidos, mesPedido, type FiltrosAusencias, type ParametrosUrl } from "./filtros";
 import { limitesDelMes } from "./mes";
 
@@ -46,7 +46,7 @@ export type DatosAusencias = {
   hoy: string;
   mes: string;
   filtros: FiltrosAusencias;
-  opciones: { area: Opcion[]; sede: Opcion[] };
+  opciones: { area: Opcion[]; sucursal: Opcion[] };
   filas: FilaCalendario[];
 };
 
@@ -63,9 +63,10 @@ export async function cargarAusencias(params: ParametrosUrl, ahora: Date = new D
 
   const opciones = {
     area: opcionesFiltro(listado.items, listado.legajos, "area"),
-    sede: opcionesFiltro(listado.items, listado.legajos, "sucursal"),
+    sucursal: opcionesFiltro(listado.items, listado.legajos, "sucursal"),
   };
   const legajos = new Map(listado.legajos.map((legajo) => [legajo.profileId, legajo]));
+  const orden = ordenDeLegajos(listado.legajos);
   // Emails exist only in Auth: looked up only when a name is missing.
   const emails = new Map<string, string>();
   if (licencias.some((licencia) => !legajos.get(licencia.empleadoId)?.nombre)) {
@@ -79,9 +80,10 @@ export async function cargarAusencias(params: ParametrosUrl, ahora: Date = new D
       nombre: legajo?.nombre || emails.get(empleadoId) || copyAusencias.sinNombre,
       areaId: legajo?.areaId ?? null,
       area: legajo?.area ?? null,
-      sedeId: legajo?.sucursalId ?? null,
-      sede: legajo?.sucursal ?? null,
+      sucursalId: legajo?.sucursalId ?? null,
+      sucursal: legajo?.sucursal ?? null,
       desactivada: estadoCuenta !== "activa",
+      orden: orden.get(empleadoId) ?? null,
     });
   }
   const filtros = filtrosPedidos(params, opciones);

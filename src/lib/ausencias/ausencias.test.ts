@@ -4,7 +4,8 @@ import { clasificarRuta } from "@/lib/auth/rutas";
 import { copyAusencias } from "@/lib/copy/ausencias";
 import { hoyEnArgentina } from "@/lib/legajo/fechas";
 import type { LicenciaEstado } from "@/lib/licencias/tipos";
-import { armarCalendario, contarEnLicencia, nombreBarra, type LicenciaLeida, type PersonaLeida } from "./calendario";
+import { itemDesdeFila } from "@/lib/legajo/listado";
+import { armarCalendario, contarEnLicencia, nombreBarra, ordenDeLegajos, type LicenciaLeida, type PersonaLeida } from "./calendario";
 import { filtrosPedidos, hayFiltros, mesPedido, SIN_FILTROS, urlAusencias } from "./filtros";
 import { diasDe, diasDelMes, esMes, limitesDelMes, mesDe, mesVecino, tituloMes, tramoEnMes } from "./mes";
 
@@ -65,8 +66,8 @@ describe("months", () => {
 
 describe("the URL's parameters", () => {
   const AREA = "11111111-1111-4111-8111-111111111111";
-  const SEDE = "22222222-2222-4222-8222-222222222222";
-  const opciones = { area: [{ value: AREA }], sede: [{ value: SEDE }] };
+  const SUCURSAL = "22222222-2222-4222-8222-222222222222";
+  const opciones = { area: [{ value: AREA }], sucursal: [{ value: SUCURSAL }] };
 
   it("takes a well-formed month, else the current one", () => {
     expect(mesPedido({ mes: "2028-02" }, "2027-01-05")).toBe("2028-02");
@@ -78,18 +79,20 @@ describe("the URL's parameters", () => {
   });
 
   it("takes only values the filters offer", () => {
-    expect(filtrosPedidos({ area: AREA, sede: SEDE, tipo: "salud" }, opciones)).toEqual({ area: AREA, sede: SEDE, tipo: "salud" });
+    expect(filtrosPedidos({ area: AREA, sucursal: SUCURSAL, tipo: "salud" }, opciones)).toEqual({ area: AREA, sucursal: SUCURSAL, tipo: "salud" });
     expect(filtrosPedidos({}, opciones)).toEqual(SIN_FILTROS);
-    // An Área is not a Sede; nor are arrays or anything else values.
-    for (const raro of [SEDE, "x", "'; drop table", "toString", [AREA], undefined]) {
-      expect(filtrosPedidos({ area: raro, sede: AREA, tipo: raro }, opciones)).toEqual(SIN_FILTROS);
+    // An Área is not a Sucursal; nor are arrays or anything else values.
+    for (const raro of [SUCURSAL, "x", "'; drop table", "toString", [AREA], undefined]) {
+      expect(filtrosPedidos({ area: raro, sucursal: AREA, tipo: raro }, opciones)).toEqual(SIN_FILTROS);
     }
-    expect(filtrosPedidos({ area: "x", tipo: "examen" }, opciones)).toEqual({ area: "", sede: "", tipo: "examen" });
+    // The name it does not have.
+    expect(filtrosPedidos({ sede: SUCURSAL }, opciones)).toEqual(SIN_FILTROS);
+    expect(filtrosPedidos({ area: "x", tipo: "examen" }, opciones)).toEqual({ area: "", sucursal: "", tipo: "examen" });
   });
 
   it("writes the month and only the filters in use", () => {
     expect(urlAusencias("2027-01")).toBe("/ausencias?mes=2027-01");
-    expect(urlAusencias("2027-01", { area: AREA, sede: "", tipo: "salud" })).toBe(`/ausencias?mes=2027-01&area=${AREA}&tipo=salud`);
+    expect(urlAusencias("2027-01", { area: AREA, sucursal: "", tipo: "salud" })).toBe(`/ausencias?mes=2027-01&area=${AREA}&tipo=salud`);
     expect([hayFiltros(SIN_FILTROS), hayFiltros({ ...SIN_FILTROS, tipo: "salud" })]).toEqual([false, true]);
   });
 });
@@ -99,14 +102,15 @@ describe("the calendar's rows", () => {
     nombre,
     areaId: "ventas",
     area: "Ventas",
-    sedeId: "central",
-    sede: "Casa Central",
+    sucursalId: "central",
+    sucursal: "Casa Central",
     desactivada: false,
+    orden: null,
     ...extra,
   });
   const personas = new Map([
     ["1", persona("Zoe Prueba")],
-    ["2", persona("Ágata Prueba", { sedeId: "oeste", desactivada: true })],
+    ["2", persona("Ágata Prueba", { sucursalId: "oeste", desactivada: true })],
     ["3", persona("Bruno Prueba", { areaId: "taller" })],
   ]);
   const licencia = (id: string, empleadoId: string, extra: Partial<LicenciaLeida> = {}): LicenciaLeida => ({
@@ -121,7 +125,7 @@ describe("the calendar's rows", () => {
   const ids = (licencias: LicenciaLeida[], filtros = SIN_FILTROS) =>
     armarCalendario("2027-01", licencias, personas, filtros).map((fila) => [fila.nombre, fila.licencias.map((l) => l.id)]);
 
-  it("one row per person, by name, deactivated ones included, each one's leaves by date", () => {
+  it("one row per person, deactivated ones included, each one's leaves by date", () => {
     const filas = [
       licencia("b", "1", { desde: "2027-01-20", hasta: "2027-01-21", tipo: "examen" }),
       licencia("a", "1"),
@@ -136,6 +140,24 @@ describe("the calendar's rows", () => {
     ]);
   });
 
+  it("in the order of Legajos: surname, then name; without a name last, by what is shown", () => {
+    const legajo = (profile_id: string, nombres: string | null, apellido: string | null, estado_cuenta: "activa" | "inactiva" = "activa") =>
+      itemDesdeFila({ profile_id, nombres, apellido, dni: null, cuil: null, laboral: null, estado_cuenta }, []);
+    const legajos = [
+      legajo("p1", "Ana", "Zárate"),
+      legajo("p2", "Zoe", "Álvarez", "inactiva"),
+      legajo("p3", "Bruno", "Álvarez"),
+      legajo("p4", "Carla", "Benítez"),
+      legajo("p5", null, null),
+    ];
+    const orden = ordenDeLegajos(legajos);
+    expect(orden.has("p5")).toBe(false);
+    const todas = new Map(legajos.map((l) => [l.profileId, persona(l.nombre ?? "b@mitsm.test", { orden: orden.get(l.profileId) ?? null })]));
+    todas.set("p6", persona("a@mitsm.test"));
+    const filas = armarCalendario("2027-01", [...todas.keys()].map((id) => licencia(id, id)), todas, SIN_FILTROS);
+    expect(filas.map((fila) => fila.nombre)).toEqual(["Bruno Álvarez", "Zoe Álvarez", "Carla Benítez", "Ana Zárate", "a@mitsm.test", "b@mitsm.test"]);
+  });
+
   it("only approved leaves", () => {
     const estados: LicenciaEstado[] = ["pendiente", "comprobante_pedido", "rechazada", "cancelada"];
     expect(ids(estados.map((estado) => licencia(estado, "1", { estado })))).toEqual([]);
@@ -144,10 +166,10 @@ describe("the calendar's rows", () => {
   it("each filter and all together", () => {
     const filas = [licencia("a", "1"), licencia("b", "1", { desde: "2027-01-20", hasta: "2027-01-21", tipo: "examen" }), licencia("c", "2"), licencia("d", "3")];
     expect(ids(filas, { ...SIN_FILTROS, area: "taller" })).toEqual([["Bruno Prueba", ["d"]]]);
-    expect(ids(filas, { ...SIN_FILTROS, sede: "oeste" })).toEqual([["Ágata Prueba", ["c"]]]);
+    expect(ids(filas, { ...SIN_FILTROS, sucursal: "oeste" })).toEqual([["Ágata Prueba", ["c"]]]);
     expect(ids(filas, { ...SIN_FILTROS, tipo: "examen" })).toEqual([["Zoe Prueba", ["b"]]]);
-    expect(ids(filas, { area: "ventas", sede: "central", tipo: "examen" })).toEqual([["Zoe Prueba", ["b"]]]);
-    expect(ids(filas, { area: "taller", sede: "central", tipo: "examen" })).toEqual([]);
+    expect(ids(filas, { area: "ventas", sucursal: "central", tipo: "examen" })).toEqual([["Zoe Prueba", ["b"]]]);
+    expect(ids(filas, { area: "taller", sucursal: "central", tipo: "examen" })).toEqual([]);
   });
 
   it("a bar's accessible name", () => {

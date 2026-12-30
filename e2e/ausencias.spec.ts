@@ -119,7 +119,7 @@ test("each filter, the combination, the URL and Limpiar filtros", async ({ page 
   const deGerencia = filaDe(page, gerencia.nombre);
 
   // Values that do not exist are ignored.
-  await page.goto("/ausencias?mes=2031-05&area=x&sede=y&tipo=z");
+  await page.goto("/ausencias?mes=2031-05&area=x&sucursal=y&tipo=z");
   await expect(deVentas).toHaveCount(1);
   await expect(deGerencia).toHaveCount(1);
   await expect(page.getByRole("button", { name: t.filtros.limpiar })).toHaveCount(0);
@@ -133,18 +133,20 @@ test("each filter, the combination, the URL and Limpiar filtros", async ({ page 
   await expect(deVentas).toHaveCount(1);
   await expect(filtro(page, t.filtros.area)).toHaveValue("");
 
-  await filtro(page, t.filtros.sede).selectOption({ label: "Casa Central" });
+  await filtro(page, t.filtros.sucursal).selectOption({ label: "Casa Central" });
   await expect(deGerencia).toHaveCount(0);
   await expect(deVentas.getByTestId("barra")).toHaveCount(2);
   await filtro(page, t.filtros.tipo).selectOption("examen");
   await expect(deVentas.getByTestId("barra")).toHaveCount(1);
-  await expect(page).toHaveURL(/&sede=[^&]+&tipo=examen$/);
+  await expect(page).toHaveURL(/&sucursal=[^&]+&tipo=examen$/);
 
   // The filters stay when the month changes and after a reload.
   await ir(page, t.navegacion.siguiente);
   await expect(titulo(page, "2031-06")).toBeVisible();
   await expect(filtro(page, t.filtros.tipo)).toHaveValue("examen");
   await ir(page, t.navegacion.anterior);
+  // A reload before the navigation ends would load June again.
+  await expect(titulo(page, "2031-05")).toBeVisible();
   await page.reload();
   await expect(filtro(page, t.filtros.tipo)).toHaveValue("examen");
   await expect(deVentas.getByTestId("barra")).toHaveCount(1);

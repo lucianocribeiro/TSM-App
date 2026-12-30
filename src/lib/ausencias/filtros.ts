@@ -4,15 +4,15 @@ import { esMes, mesDe } from "./mes";
 // The month and the filters of /ausencias, which live in the URL. Pure;
 // shared by the page and the filter controls.
 
-// "" = any value. Área and Sede by Configuración item id.
-export type FiltrosAusencias = { area: string; sede: string; tipo: LicenciaTipo | "" };
-export const SIN_FILTROS: FiltrosAusencias = { area: "", sede: "", tipo: "" };
+// "" = any value. Área and Sucursal by Configuración item id.
+export type FiltrosAusencias = { area: string; sucursal: string; tipo: LicenciaTipo | "" };
+export const SIN_FILTROS: FiltrosAusencias = { area: "", sucursal: "", tipo: "" };
 
 export type ParametrosUrl = Record<string, string | string[] | undefined>;
 type Opciones = readonly { value: string }[];
 
 export function hayFiltros(filtros: FiltrosAusencias): boolean {
-  return Boolean(filtros.area || filtros.sede || filtros.tipo);
+  return Boolean(filtros.area || filtros.sucursal || filtros.tipo);
 }
 
 // The month asked for; the current one when it is missing or malformed.
@@ -24,16 +24,16 @@ const conocido = (valor: unknown, opciones: Opciones): string =>
   typeof valor === "string" && opciones.some((opcion) => opcion.value === valor) ? valor : "";
 
 // Only values the filters offer; anything else is no filter.
-export function filtrosPedidos(params: ParametrosUrl, opciones: { area: Opciones; sede: Opciones }): FiltrosAusencias {
+export function filtrosPedidos(params: ParametrosUrl, opciones: { area: Opciones; sucursal: Opciones }): FiltrosAusencias {
   return {
     area: conocido(params.area, opciones.area),
-    sede: conocido(params.sede, opciones.sede),
+    sucursal: conocido(params.sucursal, opciones.sucursal),
     tipo: LICENCIA_TIPOS.find((tipo) => tipo === params.tipo) ?? "",
   };
 }
 
 export function urlAusencias(mes: string, filtros: FiltrosAusencias = SIN_FILTROS): string {
   const params = new URLSearchParams({ mes });
-  for (const clave of ["area", "sede", "tipo"] as const) if (filtros[clave]) params.set(clave, filtros[clave]);
+  for (const clave of ["area", "sucursal", "tipo"] as const) if (filtros[clave]) params.set(clave, filtros[clave]);
   return `/ausencias?${params}`;
 }
