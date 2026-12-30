@@ -1,21 +1,21 @@
-# PRD Fase 3 v0.6 — Licencias, comunicados y cierre de producción
+# PRD Fase 3 v0.7 — Licencias, comunicados y cierre de producción
 
 | Field | Value |
 |---|---|
 | Project | APP - TSM — Portal "Mi TSM" (Tecno San Martín) |
 | Phase | Fase 3 |
-| Status | Draft (v0.6), created by `TSM-F3-02`, pieces described by `TSM-F3-02-FIX-01`, licencias in detail by `TSM-F3-03`, Mis licencias by `TSM-F3-04`, the Admin's side by `TSM-F3-05`, the calendar by `TSM-F3-06` |
-| Sources | Prompts `TSM-F3-02` (Luciano's decisions for the phase), `TSM-F3-02-FIX-01` (the pieces) `TSM-F3-03` (licencias), `TSM-F3-04` (Mis licencias), `TSM-F3-05` (the Admin's side) and `TSM-F3-06` (the calendar), PRD Fase 2 v1.5, Constitution v0.20 |
+| Status | Draft (v0.7), created by `TSM-F3-02`, pieces described by `TSM-F3-02-FIX-01`, licencias in detail by `TSM-F3-03`, Mis licencias by `TSM-F3-04`, the Admin's side by `TSM-F3-05`, the calendar by `TSM-F3-06`, the comunicados schema by `TSM-F3-07` |
+| Sources | Prompts `TSM-F3-02` (Luciano's decisions for the phase), `TSM-F3-02-FIX-01` (the pieces) `TSM-F3-03` (licencias), `TSM-F3-04` (Mis licencias), `TSM-F3-05` (the Admin's side), `TSM-F3-06` (the calendar) and `TSM-F3-07` (the comunicados schema), PRD Fase 2 v1.5, Constitution v0.21 |
 | Date | 30/12/2026 |
 
-Change log: v0.6 — F3-06 in detail (§3.10): the monthly calendar of approved leaves, its filters and the «En licencia» card; Luciano's decisions: only Admins see the calendar, filters by Área, Sucursal and Tipo, approved leaves only (TSM-F3-06). v0.5 — F3-05 in detail (§3.9): the inbox with its filter and count, the Admin's detail, the legajo section and its form, and the Admin's sweep; Luciano's decision that entering a leave for someone lives in that person's legajo; the bell's counts follow the navigation (RF-36) and `licencia_pendiente` leads to the request (TSM-F3-05). v0.4 — F3-04 in detail (§3.8): screens, upload flow, messages, sweep and the policies for unregistered files; the destinations of the owner's leave notifications (TSM-F3-04). v0.3 — F3-03 in detail (§3.3 to §3.7): states and transitions, who can do what, notes and reasons, proofs, overlap, notifications and purge; Luciano's decisions on cancelling with a proof requested, the optional note and the mandatory reason; what F3-04 and F3-05 must keep (TSM-F3-03). v0.2 — the pieces F3-03 to F3-09 and F3-12 to F3-14 described (§2), no decision changed (TSM-F3-02-FIX-01). v0.1 — first draft: objective, pieces, Luciano's decisions on licencias, aprobación, comunicados, retención and notificaciones; the notifications infrastructure in detail (F3-02).
+Change log: v0.7 — F3-07 in detail (§4): audience, dynamic visibility, read by version, editing, deleting, attachments, the publication flow and the reminders for F3-08; Luciano's decisions of 30/12/2026; the `comunicado_editado` notification (TSM-F3-07). v0.6 — F3-06 in detail (§3.10): the monthly calendar of approved leaves, its filters and the «En licencia» card; Luciano's decisions: only Admins see the calendar, filters by Área, Sucursal and Tipo, approved leaves only (TSM-F3-06). v0.5 — F3-05 in detail (§3.9): the inbox with its filter and count, the Admin's detail, the legajo section and its form, and the Admin's sweep; Luciano's decision that entering a leave for someone lives in that person's legajo; the bell's counts follow the navigation (RF-36) and `licencia_pendiente` leads to the request (TSM-F3-05). v0.4 — F3-04 in detail (§3.8): screens, upload flow, messages, sweep and the policies for unregistered files; the destinations of the owner's leave notifications (TSM-F3-04). v0.3 — F3-03 in detail (§3.3 to §3.7): states and transitions, who can do what, notes and reasons, proofs, overlap, notifications and purge; Luciano's decisions on cancelling with a proof requested, the optional note and the mandatory reason; what F3-04 and F3-05 must keep (TSM-F3-03). v0.2 — the pieces F3-03 to F3-09 and F3-12 to F3-14 described (§2), no decision changed (TSM-F3-02-FIX-01). v0.1 — first draft: objective, pieces, Luciano's decisions on licencias, aprobación, comunicados, retención and notificaciones; the notifications infrastructure in detail (F3-02).
 
 ---
 
 ## 1. Objective
 
 1. **Licencias y ausencias:** every active account asks for leave in the app and an Admin decides it.
-2. **Comunicados internos:** announcements to every active account or to chosen ones.
+2. **Comunicados internos:** announcements to every active account, an Área, a Sucursal or chosen people.
 3. **Cierre de producción:** the technical review and the documented rules the portal needs to run in production.
 
 In-app notifications (F3-02) serve the first two.
@@ -29,9 +29,9 @@ In-app notifications (F3-02) serve the first two.
 | F3-03 | **Esquema de licencias:** leave types, requests, states (pendiente, comprobante pedido, aprobado, rechazado, cancelado), private bucket for the proofs, functions to ask, cancel, attach a proof, approve, reject, ask for a proof and enter a leave as Admin, and the notifications they create. Typed refusal in `purgar_cuenta` for the new tables (§3.3 to §3.7) | Done |
 | F3-04 | **Empleado:** ask for a leave with an optional proof, attach it later while pending, cancel while pending, and their own history («Mis licencias») (§3.8) | Done |
 | F3-05 | **Admin:** leave requests in the Aprobaciones inbox with a filter by type; approve, reject or ask for a proof; enter a leave on behalf of an employee (approved at once); notification to the employee. Updates the destinations of the leave notifications and how the badge updates on navigation (§3.9) | Done |
-| F3-06 | **Calendario de ausencias:** monthly view of the approved leaves with filters by Área, Sucursal and Tipo, and the «En licencia» card in Legajos. Only Admins see it (§3.10) | This piece |
-| F3-07 | **Esquema de comunicados:** announcements, audience (every active account or specific accounts), attachments, a read record per account and the `comunicado_nuevo` notification | To build |
-| F3-08 | **Comunicados:** the Admin publishes; each account sees its list with read and unread ones and gets the notification. Updates the destination of `comunicado_nuevo` | To build |
+| F3-06 | **Calendario de ausencias:** monthly view of the approved leaves with filters by Área, Sucursal and Tipo, and the «En licencia» card in Legajos. Only Admins see it (§3.10) | Done |
+| F3-07 | **Esquema de comunicados:** announcements, audience (every active account, an Área, a Sucursal or chosen people), attachments, a read record per account and version, the functions to publish, edit, delete and mark read, and the `comunicado_nuevo` and `comunicado_editado` notifications. Typed refusal in `purgar_cuenta` (§4) | This piece |
+| F3-08 | **Comunicados:** the Admin publishes; each account sees its list with read and unread ones and gets the notification. Updates the destinations of `comunicado_nuevo` and `comunicado_editado`, and adds the orphan sweep of the bucket (§4.6) | To build |
 | F3-09 | **Seguridad de producción:** review of the HTTP headers and full dependency audit | To do |
 | F3-10 | Database sizing | **No work:** 20 to 50 people, the database needs no special sizing |
 | F3-11 | Handled by Luciano | **Out of the development scope** |
@@ -143,7 +143,52 @@ Admin only and read only. No migration: an active Admin's RLS already reads ever
 
 ## 4. Comunicados internos (Luciano's decisions)
 
-- For every active account, Admins included, or for specific accounts.
+### 4.1 The rules (30/12/2026)
+- An Admin publishes a title (up to 150 characters), a plain text (up to 10,000) and up to 5 attachments (PDF, JPG or PNG, 10 MB each).
+- Audience: every active account (Admins included), an Área, a Sucursal, or chosen people.
+- For everyone, an Área or a Sucursal the audience is **dynamic**: every active account that matches today sees it, also when it arrived after it was published, and stops seeing it when it no longer matches. For chosen people, only they do.
+- An Admin can edit and delete after publishing. Any Admin can, not only who published.
+- Editing leaves it unread for everyone and notifies again.
+- Deleting removes it for everyone, with its attachments and its notifications. One internal line stays, shown on no screen: the title, the audience, who published it, who deleted it and when.
+- It is marked read when opened. The Admin sees how many read it and who is missing.
+
+### 4.2 Visibility and reads (F3-07)
+- One database rule decides who sees an announcement, and the row policies, the files, the notifications and the read mark all use it. The Área and the Sucursal are compared with the ones of the legajo (`legajos_laborales.area_id`, `sucursal_id`: the same list items Legajos shows).
+- A deactivated account sees nothing. An Admin reads every announcement, recipient and read.
+- Nobody but an Admin sees who the other recipients are; each account sees only its own reads.
+- The announcement's Área and Sucursal are work data (Constitution §4): no account reads them from the table. An Admin gets them from `comunicados_audiencia()`.
+- A read belongs to a version. An announcement is read by a person when they have a read of its current version; the earlier ones are kept.
+
+### 4.3 Functions (F3-07)
+
+| Function | Who | Does | Notifies |
+|---|---|---|---|
+| `comunicado_publicar` | An Admin | Creates it at version 1, with its recipients and attachments | `comunicado_nuevo` to every active account that sees it then, but who publishes |
+| `comunicado_editar` | An Admin | Replaces title, text and audience, adds and removes attachments, raises the version. Returns the paths of the removed files | `comunicado_editado` to every active account that sees it after the change, but who edits |
+| `comunicado_borrar` | An Admin | Deletes it with all that hangs from it and writes the internal line. Returns the paths of its files | Nobody |
+| `comunicado_marcar_leido` | Any active account that sees it | Records the read of the current version; again, it does nothing | Nobody |
+| `comunicados_visibles` | Any active account | The ids of the announcements addressed to the caller | |
+| `comunicados_audiencia` | An Admin | The Área or Sucursal of each announcement | |
+
+Each is one transaction: it does everything or nothing. Someone who joins the audience later sees the announcement but gets no notification of it.
+
+### 4.4 Publication flow
+1. The server generates the announcement's id.
+2. The Admin's browser uploads the attachments, with their own session, to `<id>/<uuid>.<ext>` in the private bucket `comunicados`.
+3. One call to `comunicado_publicar` with that id and the paths creates everything. A path that is not stored is refused (`archivo_inexistente`).
+
+Editing works the same way with the existing id. The files whose paths `comunicado_editar` or `comunicado_borrar` return are deleted by the app afterwards; the database refuses to delete a file an attachment still names.
+
+### 4.5 Purge
+- An account that published, edited or deleted an announcement, or attached a file to one, is not purged: «Esta cuenta publicó comunicados y no se puede purgar.».
+- One that only received or read them is: its recipient and read lines go with it.
+
+### 4.6 Reminders for F3-08
+- An Admin reads every announcement through RLS, so **their own list of received ones must filter by `comunicados_visibles()`**.
+- The orphan sweep of the `comunicados` bucket is added there: files uploaded and never published, and removed ones whose deletion failed. It deletes the files one by one, not several in one request, so it cannot block with an edit that attaches them.
+- The announcement's Área and Sucursal come from `comunicados_audiencia()`; asking for those columns, or for `*`, is refused.
+- Editing an announcement for chosen people needs them all active: someone deactivated since then has to be taken out first (`destinatario_invalido`).
+- `comunicado_nuevo` and `comunicado_editado` lead to Mi Legajo until its page exists.
 
 ## 5. Notificaciones (F3-02)
 
@@ -159,9 +204,10 @@ In the app only. The rules are in Constitution §12.
 | `licencia_aprobada` | Who asked | The request was approved | The leave in Mis licencias |
 | `licencia_rechazada` | Who asked | The request was rejected | The leave in Mis licencias |
 | `licencia_comprobante_pedido` | Who asked | An Admin asked for a proof | The leave in Mis licencias |
-| `comunicado_nuevo` | The announcement's recipients | It was published | Mi Legajo (start page) |
+| `comunicado_nuevo` | Who sees the announcement then, but who publishes | It was published | Mi Legajo (start page) |
+| `comunicado_editado` | Who sees the announcement after the change, but who edits | It was edited | Mi Legajo (start page) |
 
-**F3-04 set the ones of the leave's owner and F3-05 the Admins'; F3-08 updates the last one** (`destinoDe` in `src/lib/notificaciones/tipos.ts`) when its page exists. `entidad_id` has no foreign key: it points to a leave or to an announcement (F3-07).
+**F3-04 set the ones of the leave's owner and F3-05 the Admins'; F3-08 updates the last two** (`destinoDe` in `src/lib/notificaciones/tipos.ts`) when its page exists. `entidad_id` has no foreign key: it points to a leave or to an announcement (F3-07).
 
 ## 6. Retención (F3-12, Luciano's decision)
 

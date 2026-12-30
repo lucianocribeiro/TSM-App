@@ -86,6 +86,9 @@ export function cuentaErrorMessage(error: DbError): string {
     // F3-03: its own leaves, or ones it entered, attached a proof to or decided.
     case "cuenta_con_licencias":
       return errors.tieneLicencias;
+    // F3-07: announcements it published, edited or deleted, or attached a file to.
+    case "cuenta_con_comunicados":
+      return errors.publicoComunicados;
   }
   // Receipts (F2-02): every foreign key from the receipt tables to profiles
   // is ON DELETE RESTRICT, so purging an account with a receipt, signature or

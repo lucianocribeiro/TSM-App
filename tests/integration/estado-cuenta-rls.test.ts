@@ -204,8 +204,9 @@ describe("account state at the database (GAP-01)", () => {
     // 42501: refused. falso / nulo: the helper answers "no" (it runs inside
     // policies, so it cannot raise). pura: a validator of its arguments only,
     // used by check constraints; it reads and writes no data. cero: a
-    // SECURITY INVOKER count, where RLS lets no row through (F2-02).
-    const RPCS: Record<Rpc, { esperado: "42501" | "falso" | "nulo" | "pura" | "cero"; llamar: Llamada }> = {
+    // SECURITY INVOKER count, where RLS lets no row through (F2-02). vacio: no
+    // row, for a function the policies use (F3-07).
+    const RPCS: Record<Rpc, { esperado: "42501" | "falso" | "nulo" | "pura" | "cero" | "vacio"; llamar: Llamada }> = {
       aprobar_documento: { esperado: "42501", llamar: (c, x) => c.rpc("aprobar_documento", { p_documento_id: x.victima.docPendienteId }) },
       aprobar_solicitud: { esperado: "42501", llamar: (c, x) => c.rpc("aprobar_solicitud", { p_solicitud_id: x.victima.solicitudId }) },
       campos_solicitud_permitidos: { esperado: "pura", llamar: (c) => c.rpc("campos_solicitud_permitidos") },
@@ -215,6 +216,21 @@ describe("account state at the database (GAP-01)", () => {
         llamar: (c) => c.rpc("catalogo_item_por_texto", { p_lista: "area", p_area_id: randomUUID(), p_texto: "Ventas" }),
       },
       cerrar_sesiones_cuenta: { esperado: "42501", llamar: (c, x) => c.rpc("cerrar_sesiones_cuenta", { p_profile_id: x.victima.id }) },
+      // F3-07: each checks for an active account (or Admin) first, so any id
+      // gets the refusal.
+      comunicado_publicar: {
+        esperado: "42501",
+        llamar: (c) =>
+          c.rpc("comunicado_publicar", { p_id: randomUUID(), p_titulo: "Intento", p_cuerpo: "Intento", p_audiencia: "todas" }),
+      },
+      comunicado_editar: {
+        esperado: "42501",
+        llamar: (c) => c.rpc("comunicado_editar", { p_id: randomUUID(), p_titulo: "Intento", p_cuerpo: "Intento", p_audiencia: "todas" }),
+      },
+      comunicado_borrar: { esperado: "42501", llamar: (c) => c.rpc("comunicado_borrar", { p_id: randomUUID() }) },
+      comunicado_marcar_leido: { esperado: "42501", llamar: (c) => c.rpc("comunicado_marcar_leido", { p_id: randomUUID() }) },
+      comunicados_audiencia: { esperado: "42501", llamar: (c) => c.rpc("comunicados_audiencia") },
+      comunicados_visibles: { esperado: "vacio", llamar: (c) => c.rpc("comunicados_visibles") },
       confirmar_cambio_password: { esperado: "42501", llamar: (c) => c.rpc("confirmar_cambio_password") },
       crear_solicitud: {
         esperado: "42501",
@@ -466,6 +482,10 @@ describe("account state at the database (GAP-01)", () => {
                 break;
               case "pura":
                 expect(error).toBeNull();
+                break;
+              case "vacio":
+                expect(error).toBeNull();
+                expect(data).toEqual([]);
                 break;
               case "cero":
                 expect(error).toBeNull();

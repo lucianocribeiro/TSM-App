@@ -68,6 +68,7 @@ describe("types", () => {
     expect(destinoDe({ tipo: "licencia_pendiente", entidadId: YO })).toBe(`/aprobaciones/licencias/${YO}`);
     expect(destinoDe({ tipo: "licencia_pendiente", entidadId: null })).toBe("/aprobaciones?tipo=licencias");
     expect(destinoDe({ tipo: "comunicado_nuevo", entidadId: YO })).toBe("/mi-legajo");
+    expect(destinoDe({ tipo: "comunicado_editado", entidadId: YO })).toBe("/mi-legajo");
   });
 });
 

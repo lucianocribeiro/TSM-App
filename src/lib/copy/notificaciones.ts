@@ -35,6 +35,7 @@ export const copyNotificaciones: CopyNotificaciones = {
     licencia_rechazada: "Tu pedido de licencia fue rechazado.",
     licencia_comprobante_pedido: "Te pidieron un comprobante para tu licencia. Adjuntalo para seguir con el pedido.",
     comunicado_nuevo: "Hay un comunicado nuevo.",
+    comunicado_editado: "Se actualizó un comunicado.",
   },
   errors: {
     noEncontrada: "No encontramos esa notificación. Actualizá la página.",

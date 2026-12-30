@@ -20,7 +20,7 @@ import {
 } from "./recibos";
 
 // The access matrix (F1-11A, GAP-01 and GAP-02): every table and every
-// bucket (legajo-docs; recibos and firmas, F2-03; licencias, F3-03), every actor, every operation (SELECT, INSERT, UPDATE,
+// bucket (legajo-docs; recibos and firmas, F2-03; licencias, F3-03; comunicados, F3-07), every actor, every operation (SELECT, INSERT, UPDATE,
 // DELETE), with the exact expected outcome. Table-driven: a new table is one
 // entry in TABLAS (the type requires an entry for every table in the
 // generated types) with its expectation for every actor in ACTORES.
@@ -157,6 +157,36 @@ function licenciaPermanente(service: TypedClient, titular: string): Promise<Lice
   return hecho;
 }
 
+// F3-07: one announcement per titular for the matrix, addressed to them alone,
+// with an attachment, a read and a line in the log of deleted ones (no API
+// role can delete them: kept), written with the service role.
+export const COMUNICADOS_BUCKET = "comunicados";
+type ComunicadoPermanente = { comunicado: string; path: string };
+const comunicadosMatriz = new Map<string, Promise<ComunicadoPermanente>>();
+function comunicadoPermanente(service: TypedClient, titular: string): Promise<ComunicadoPermanente> {
+  let hecho = comunicadosMatriz.get(titular);
+  if (!hecho) {
+    hecho = (async () => {
+      const comunicado = randomUUID();
+      const path = `${comunicado}/${randomUUID()}.pdf`;
+      const comun = { titulo: "Matriz", audiencia: "personas" as const, publicado_por: titular };
+      await primera(service.from("comunicados").insert({ id: comunicado, cuerpo: "Matriz", ...comun }).select("id"));
+      await primera(service.from("comunicado_destinatarios").insert({ comunicado_id: comunicado, profile_id: titular }).select("profile_id"));
+      await primera(service.from("comunicado_adjuntos").insert({ comunicado_id: comunicado, archivo_path: path, subido_por: titular }).select("id"));
+      await primera(service.from("comunicado_lecturas").insert({ comunicado_id: comunicado, profile_id: titular, version: 1 }).select("version"));
+      await primera(
+        service
+          .from("comunicados_borrados")
+          .insert({ comunicado_id: comunicado, publicado_en: new Date().toISOString(), borrado_por: titular, ...comun })
+          .select("id"),
+      );
+      return { comunicado, path };
+    })();
+    comunicadosMatriz.set(titular, hecho);
+  }
+  return hecho;
+}
+
 const P = "permitido";
 const V = "sin-filas";
 const N = "denegado";
@@ -186,6 +216,8 @@ export const BUCKET_RECIBOS = `storage.objects (${RECIBOS_BUCKET})`;
 export const BUCKET_FIRMAS = `storage.objects (${FIRMAS_BUCKET})`;
 // F3-03: the proofs of the leaves.
 export const BUCKET_LICENCIAS = `storage.objects (${LICENCIAS_BUCKET})`;
+// F3-07: the attachments of the announcements.
+export const BUCKET_COMUNICADOS = `storage.objects (${COMUNICADOS_BUCKET})`;
 
 // The titular's current Alta de AFIP, as an Admin leaves it (approved at
 // once): object and row. The service role keeps the values it writes.
@@ -251,7 +283,7 @@ async function borrarSolicitudes(service: TypedClient, titular: Titular) {
 }
 
 export const TABLAS: Record<
-  Tabla | typeof BUCKET_DOCUMENTOS | typeof DOCUMENTOS_ALTA_AFIP | typeof BUCKET_ALTA_AFIP | typeof BUCKET_RECIBOS | typeof BUCKET_FIRMAS | typeof BUCKET_LICENCIAS,
+  Tabla | typeof BUCKET_DOCUMENTOS | typeof DOCUMENTOS_ALTA_AFIP | typeof BUCKET_ALTA_AFIP | typeof BUCKET_RECIBOS | typeof BUCKET_FIRMAS | typeof BUCKET_LICENCIAS | typeof BUCKET_COMUNICADOS,
   EspecTabla
 > = {
   // No INSERT or DELETE for any API role; UPDATE (role) is Admin only.
@@ -941,6 +973,116 @@ export const TABLAS: Record<
     },
   },
 
+  // F3-07: each account reads the announcements addressed to it and their
+  // attachments, and its own reads; an Admin every row. Only an Admin sees the
+  // recipients, and nobody the log of deleted ones. The functions write them.
+  comunicados: {
+    preparar: async (service, titular) => ({ ...(await comunicadoPermanente(service, titular.id)) }),
+    estado: (service, _titular, o) => filas(service.from("comunicados").select("*").eq("id", o.comunicado)),
+    ops: {
+      select: (c, _l, _t, o) => r(c.from("comunicados").select("id").eq("id", o.comunicado)),
+      insert: (c, _l, t, o) => r(c.from("comunicados").insert({ id: randomUUID(), titulo: "Intento", cuerpo: `${o.comunicado}`, audiencia: "todas", publicado_por: t.id }).select("id")),
+      update: (c, _l, _t, o) => r(c.from("comunicados").update({ titulo: "Intento" }).eq("id", o.comunicado).select("id")),
+      delete: (c, _l, _t, o) => r(c.from("comunicados").delete().eq("id", o.comunicado).select("id")),
+    },
+    limpiar: async () => undefined,
+    esperado: {
+      anon: e(N, N, N, N),
+      "empleado-propio": e(P, N, N, N),
+      "empleado-ajeno": e(V, N, N, N),
+      admin: e(P, N, N, N),
+      ...inactivo(e(V, N, N, N)),
+      "cambio-forzado-propio": e(P, N, N, N),
+    },
+  },
+
+  comunicado_destinatarios: {
+    preparar: async (service, titular) => ({ ...(await comunicadoPermanente(service, titular.id)) }),
+    estado: (service, _titular, o) => filas(service.from("comunicado_destinatarios").select("*").eq("comunicado_id", o.comunicado)),
+    ops: {
+      select: (c, _l, _t, o) => r(c.from("comunicado_destinatarios").select("profile_id").eq("comunicado_id", o.comunicado)),
+      insert: (c, _l, t, o) => r(c.from("comunicado_destinatarios").insert({ comunicado_id: o.comunicado, profile_id: t.id }).select("profile_id")),
+      update: (c, _l, _t, o) => r(c.from("comunicado_destinatarios").update({ profile_id: randomUUID() }).eq("comunicado_id", o.comunicado).select("profile_id")),
+      delete: (c, _l, _t, o) => r(c.from("comunicado_destinatarios").delete().eq("comunicado_id", o.comunicado).select("profile_id")),
+    },
+    limpiar: async () => undefined,
+    esperado: {
+      anon: e(N, N, N, N),
+      "empleado-propio": e(V, N, N, N),
+      "empleado-ajeno": e(V, N, N, N),
+      admin: e(P, N, N, N),
+      ...inactivo(e(V, N, N, N)),
+      "cambio-forzado-propio": e(V, N, N, N),
+    },
+  },
+
+  comunicado_adjuntos: {
+    preparar: async (service, titular) => ({ ...(await comunicadoPermanente(service, titular.id)) }),
+    estado: (service, _titular, o) => filas(service.from("comunicado_adjuntos").select("*").eq("comunicado_id", o.comunicado)),
+    ops: {
+      select: (c, _l, _t, o) => r(c.from("comunicado_adjuntos").select("id").eq("comunicado_id", o.comunicado)),
+      insert: (c, _l, t, o) => r(c.from("comunicado_adjuntos").insert({ comunicado_id: o.comunicado, archivo_path: `${o.comunicado}/${randomUUID()}.pdf`, subido_por: t.id }).select("id")),
+      update: (c, _l, _t, o) => r(c.from("comunicado_adjuntos").update({ subido_en: new Date().toISOString() }).eq("comunicado_id", o.comunicado).select("id")),
+      delete: (c, _l, _t, o) => r(c.from("comunicado_adjuntos").delete().eq("comunicado_id", o.comunicado).select("id")),
+    },
+    limpiar: async () => undefined,
+    esperado: {
+      anon: e(N, N, N, N),
+      "empleado-propio": e(P, N, N, N),
+      "empleado-ajeno": e(V, N, N, N),
+      admin: e(P, N, N, N),
+      ...inactivo(e(V, N, N, N)),
+      "cambio-forzado-propio": e(P, N, N, N),
+    },
+  },
+
+  comunicado_lecturas: {
+    preparar: async (service, titular) => ({ ...(await comunicadoPermanente(service, titular.id)) }),
+    estado: (service, _titular, o) => filas(service.from("comunicado_lecturas").select("*").eq("comunicado_id", o.comunicado)),
+    ops: {
+      select: (c, _l, _t, o) => r(c.from("comunicado_lecturas").select("profile_id").eq("comunicado_id", o.comunicado)),
+      insert: (c, _l, t, o) => r(c.from("comunicado_lecturas").insert({ comunicado_id: o.comunicado, profile_id: t.id, version: 2 }).select("profile_id")),
+      update: (c, _l, _t, o) => r(c.from("comunicado_lecturas").update({ leido_en: new Date().toISOString() }).eq("comunicado_id", o.comunicado).select("profile_id")),
+      delete: (c, _l, _t, o) => r(c.from("comunicado_lecturas").delete().eq("comunicado_id", o.comunicado).select("profile_id")),
+    },
+    limpiar: async () => undefined,
+    esperado: {
+      anon: e(N, N, N, N),
+      "empleado-propio": e(P, N, N, N),
+      "empleado-ajeno": e(V, N, N, N),
+      admin: e(P, N, N, N),
+      ...inactivo(e(V, N, N, N)),
+      "cambio-forzado-propio": e(P, N, N, N),
+    },
+  },
+
+  comunicados_borrados: {
+    preparar: async (service, titular) => ({ ...(await comunicadoPermanente(service, titular.id)) }),
+    estado: (service, _titular, o) => filas(service.from("comunicados_borrados").select("*").eq("comunicado_id", o.comunicado)),
+    ops: {
+      select: (c, _l, _t, o) => r(c.from("comunicados_borrados").select("id").eq("comunicado_id", o.comunicado)),
+      insert: (c, _l, t, o) => r(c.from("comunicados_borrados").insert({
+            comunicado_id: o.comunicado,
+            titulo: "Intento",
+            audiencia: "todas",
+            publicado_por: t.id,
+            publicado_en: new Date().toISOString(),
+            borrado_por: t.id,
+          }).select("id")),
+      update: (c, _l, _t, o) => r(c.from("comunicados_borrados").update({ titulo: "Intento" }).eq("comunicado_id", o.comunicado).select("id")),
+      delete: (c, _l, _t, o) => r(c.from("comunicados_borrados").delete().eq("comunicado_id", o.comunicado).select("id")),
+    },
+    limpiar: async () => undefined,
+    esperado: {
+      anon: e(N, N, N, N),
+      "empleado-propio": e(N, N, N, N),
+      "empleado-ajeno": e(N, N, N, N),
+      admin: e(N, N, N, N),
+      ...inactivo(e(N, N, N, N)),
+      "cambio-forzado-propio": e(N, N, N, N),
+    },
+  },
+
   licencia_comprobantes: {
     preparar: async (service, titular) => ({ ...(await licenciaPermanente(service, titular.id)) }),
     estado: (service, _titular, o) => filas(service.from("licencia_comprobantes").select("*").eq("licencia_id", o.licencia).order("id")),
@@ -1292,6 +1434,54 @@ export const TABLAS: Record<
       admin: e(P, P, N, V),
       ...inactivo(e(V, N, N, V)),
       "cambio-forzado-propio": e(P, P, N, V),
+    },
+  },
+  [BUCKET_COMUNICADOS]: {
+    preparar: async (service, titular) => {
+      const { comunicado, path } = await comunicadoPermanente(service, titular.id);
+      // Stored again for each cell: the previous cell's cleanup removed it.
+      await subir(service, COMUNICADOS_BUCKET, path, fakePdf("matriz original"), "application/pdf");
+      return { path, nuevo: `${comunicado}/${randomUUID()}.pdf` };
+    },
+    estado: async (service, _titular, o) => {
+      const bucket = service.storage.from(COMUNICADOS_BUCKET);
+      const [actual, nuevo] = await Promise.all([bucket.download(o.path), bucket.download(o.nuevo)]);
+      return {
+        actual: actual.data ? await actual.data.text() : null,
+        nuevo: nuevo.data ? await nuevo.data.text() : null,
+      };
+    },
+    ops: {
+      select: async (c, _l, _t, o) => ((await c.storage.from(COMUNICADOS_BUCKET).download(o.path)).data ? P : V),
+      insert: async (c, _l, _t, o) => {
+        const { error } = await c.storage
+          .from(COMUNICADOS_BUCKET)
+          .upload(o.nuevo, fakePdf("matriz intento"), { contentType: "application/pdf" });
+        return error ? N : P;
+      },
+      update: async (c, _l, _t, o) => {
+        const { error } = await c.storage
+          .from(COMUNICADOS_BUCKET)
+          .update(o.path, fakePdf("matriz cambiado"), { contentType: "application/pdf" });
+        return error ? N : P;
+      },
+      delete: async (c, _l, _t, o) => {
+        const { data, error } = await c.storage.from(COMUNICADOS_BUCKET).remove([o.path]);
+        if (error) return N;
+        return (data?.length ?? 0) > 0 ? P : V;
+      },
+    },
+    limpiar: async (service, _titular, o) => {
+      await service.storage.from(COMUNICADOS_BUCKET).remove([o.path, o.nuevo]);
+    },
+    // Only an Admin uploads; nobody overwrites or removes an attachment.
+    esperado: {
+      anon: e(V, N, N, V),
+      "empleado-propio": e(P, N, N, V),
+      "empleado-ajeno": e(V, N, N, V),
+      admin: e(P, P, N, V),
+      ...inactivo(e(V, N, N, V)),
+      "cambio-forzado-propio": e(P, N, N, V),
     },
   },
 };
