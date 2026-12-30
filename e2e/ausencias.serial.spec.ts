@@ -30,13 +30,15 @@ async function contar(): Promise<number> {
 }
 
 test("the card counts who is on leave today and opens the current month", async ({ page }) => {
-  const [enLicencia, pendiente, baja] = await Promise.all(["si", "pendiente", "baja"].map((label) => empleadoCompleto(`kpi-licencia-${label}`, cuentas.add)));
+  const [enLicencia, rechazada, baja] = await Promise.all(["si", "rechazada", "baja"].map((label) => empleadoCompleto(`kpi-licencia-${label}`, cuentas.add)));
   const antes = await contar();
   const service = localServiceClient();
   const fechas = { tipo: "salud" as const, desde: dia(-2), hasta: dia(2) };
   const { error } = await service.from("licencias").insert([
     { empleado_id: enLicencia.id, estado: "aprobada", ...fechas },
-    { empleado_id: pendiente.id, estado: "pendiente", ...fechas },
+    // Not a pending one: the serial files run side by side, and the bell's
+    // (campana.serial.spec.ts) needs none. The integration tests cover it.
+    { empleado_id: rechazada.id, estado: "rechazada", ...fechas },
     { empleado_id: baja.id, estado: "aprobada", ...fechas },
   ]);
   expect(error).toBeNull();
