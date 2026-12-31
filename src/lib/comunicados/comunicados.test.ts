@@ -9,11 +9,12 @@ import { COMUNICADOS_FORMULARIO, COMUNICADOS_PROHIBIDOS } from "../../../scripts
 import { alcanza, textoAudiencia, textoLeidoPor, type Audiencia, type Cuenta } from "./admin/alcance";
 import { enviarComunicado, type EnvioPasos } from "./admin/envio";
 import { comunicadoError } from "./admin/errores";
+import { nombreDeArchivo, nombreValido } from "./admin/nombre";
 import { buildAdjuntoPath, parseAdjuntoPath } from "./admin/paths";
 import type { ComunicadoCampos } from "./admin/tipos";
 import { validarAdjuntos, validarComunicado } from "./admin/validacion";
 import { leerTodo } from "./paginas";
-import { formatoDe, nombreAdjunto, textoAdjuntos, textosFechas } from "./vista";
+import { textoAdjuntos, textosFechas } from "./vista";
 
 // F3-08, the pure parts. The reads, the actions and the sweep run against the
 // local stack in tests/integration/comunicados-app.test.ts.
@@ -75,8 +76,21 @@ describe("attachments", () => {
     for (const malo of ["", `${ID}/x.pdf`, `../${ID}/${FILE}.pdf`, `${ID}/${FILE}.exe`, `${ID}/${ID}/${FILE}.pdf`]) expect(parseAdjuntoPath(malo), malo).toBeNull();
   });
 
-  it("texts: a place and a format, never a path", () => {
-    expect(nombreAdjunto(0, formatoDe(`${ID}/${FILE}.pdf`))).toBe("Adjunto 1 (PDF)");
+  it("names: the file's alone, without control characters, cut to 200 keeping the extension", () => {
+    expect(nombreDeArchivo("Guía de guardias.pdf")).toBe("Guía de guardias.pdf");
+    expect(nombreDeArchivo("C:\\fakepath\\a.pdf")).toBe("a.pdf");
+    expect(nombreDeArchivo("../carpeta/a.pdf")).toBe("a.pdf");
+    expect(nombreDeArchivo(" a\u0000\n\u0085b.pdf ")).toBe("ab.pdf");
+    // As macOS gives it: decomposed.
+    expect(nombreDeArchivo("Gui\u0301a.pdf")).toBe("Guía.pdf");
+    expect(nombreDeArchivo(`${"x".repeat(196)}.pdf`)).toBe(`${"x".repeat(196)}.pdf`);
+    expect(nombreDeArchivo(`${"x".repeat(300)}.jpeg`)).toBe(`${"x".repeat(195)}.jpeg`);
+    expect(nombreDeArchivo(`${"😀".repeat(250)}.pdf`)).toBe(`${"😀".repeat(196)}.pdf`);
+    for (const nombre of ["a/b.pdf", "a\\b.pdf", "a\tb.pdf", "a\u007f.pdf", "", "  ", "x".repeat(201)]) expect(nombreValido(nombre), nombre).toBe(false);
+    for (const nombre of ["a.pdf", "<b>a.pdf", "ñ".repeat(200), "😀".repeat(200)]) expect(nombreValido(nombre), nombre).toBe(true);
+  });
+
+  it("texts", () => {
     expect([0, 1, 2].map(textoAdjuntos)).toEqual([null, "1 adjunto", "2 adjuntos"]);
     expect(textosFechas({ publicadoEn: "2027-01-05T03:00:00Z", editadoEn: null })).toEqual(["Publicado el 05/01/2027, 00:00"]);
     expect(textosFechas({ publicadoEn: "2027-01-05T03:00:00Z", editadoEn: "2027-01-06T02:59:00Z" })[1]).toBe("Editado el 05/01/2027, 23:59");
@@ -152,7 +166,7 @@ describe("enviarComunicado", () => {
     expect(await enviarComunicado(p, null, archivos, TEXTOS)).toEqual({ ok: true });
     expect(p.preparar).toHaveBeenCalledWith(expect.objectContaining({ comunicadoId: null }));
     expect(p.subirArchivo.mock.calls.map(([path]) => path)).toEqual(["p0", "p1"]);
-    expect(p.guardar.mock.calls).toEqual([[ID, ["p0", "p1"]]]);
+    expect(p.guardar.mock.calls).toEqual([[ID, [{ path: "p0", nombre: "uno.pdf" }, { path: "p1", nombre: "dos.pdf" }]]]);
     expect(p.descartar).not.toHaveBeenCalled();
   });
 
@@ -189,10 +203,8 @@ describe("enviarComunicado", () => {
 
 describe("comunicadoError", () => {
   it("has a message of its own for every hint of the announcement functions", () => {
-    const sql = readFileSync("supabase/migrations/20261230190000_comunicados_esquema.sql", "utf8");
-
-
-    const nuevos = ["titulo_requerido", "cuerpo_requerido", "audiencia_invalida", "destinatarios_requeridos", "destinatario_invalido", "limite_adjuntos", "archivo_inexistente", "comunicado_no_encontrado"];
+    const sql = ["20261230190000_comunicados_esquema", "20261231160000_comunicados_nombre_adjunto"].map((nombre) => readFileSync(`supabase/migrations/${nombre}.sql`, "utf8")).join("\n");
+    const nuevos = ["titulo_requerido", "cuerpo_requerido", "audiencia_invalida", "destinatarios_requeridos", "destinatario_invalido", "limite_adjuntos", "nombre_adjunto_invalido", "archivo_inexistente", "comunicado_no_encontrado"];
     for (const hint of nuevos) {
       expect(sql, hint).toContain(`hint = '${hint}'`);
 

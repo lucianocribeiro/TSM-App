@@ -6,7 +6,8 @@ import type { ActionResult } from "@/lib/action-result";
 import { sessionWithRole } from "@/lib/auth/require-role";
 import { eliminarArchivos, prepararRutas, verificarSubidos } from "@/lib/comunicados/admin/adjuntos";
 import { comunicadoError } from "@/lib/comunicados/admin/errores";
-import { AUDIENCIAS, MAX_ADJUNTOS } from "@/lib/comunicados/admin/tipos";
+import { nombreValido } from "@/lib/comunicados/admin/nombre";
+import { AUDIENCIAS, MAX_ADJUNTOS, type AdjuntoNuevo } from "@/lib/comunicados/admin/tipos";
 import { validarComunicado } from "@/lib/comunicados/admin/validacion";
 import { copy } from "@/lib/copy/es-AR";
 import { copyComunicadosAdmin } from "@/lib/copy/comunicados-admin";
@@ -36,8 +37,9 @@ const PREPARAR = z.strictObject({
   archivos: z.array(z.strictObject({ fileName: z.string().max(255), mimeType: z.string().max(255), sizeBytes: z.number() })).max(MAX_ADJUNTOS),
 });
 const DESCARTAR = z.strictObject({ paths: PATHS });
-const PUBLICAR = z.strictObject({ ...CAMPOS, adjuntos: PATHS });
-const EDITAR = z.strictObject({ ...CAMPOS, adjuntosNuevos: PATHS, adjuntosQuitar: z.array(z.uuid()).max(MAX_ADJUNTOS) });
+const ADJUNTOS = z.array(z.strictObject({ path: z.string().min(1).max(255), nombre: z.string().max(1000) })).max(MAX_ADJUNTOS);
+const PUBLICAR = z.strictObject({ ...CAMPOS, adjuntos: ADJUNTOS });
+const EDITAR = z.strictObject({ ...CAMPOS, adjuntosNuevos: ADJUNTOS, adjuntosQuitar: z.array(z.uuid()).max(MAX_ADJUNTOS) });
 const BORRAR = z.strictObject({ comunicadoId: z.uuid() });
 
 const revisar = (fieldErrors: Record<string, string>): ActionResult => ({
@@ -45,6 +47,8 @@ const revisar = (fieldErrors: Record<string, string>): ActionResult => ({
   error: copy.miLegajo.errors.revisarCampos,
   fieldErrors,
 });
+
+const paraLaBase = (adjuntos: readonly AdjuntoNuevo[]) => adjuntos.map(({ path, nombre }) => ({ ruta: path, nombre }));
 
 // The announcement's id and a path for each file. Writes nothing.
 export async function prepararAdjuntosComunicado(input: unknown): Promise<ActionResult<{ id: string; paths: string[] }>> {
@@ -71,9 +75,10 @@ export async function publicarComunicado(input: unknown): Promise<ActionResult> 
   const { id, adjuntos, ...campos } = parsed.data;
   const valido = validarComunicado(campos);
   if (!valido.ok) return revisar(valido.errores);
+  if (!adjuntos.every((adjunto) => nombreValido(adjunto.nombre))) return { ok: false, error: e.nombreAdjuntoInvalido };
 
   const supabase = await createClient();
-  const problema = await verificarSubidos(supabase, id, adjuntos);
+  const problema = await verificarSubidos(supabase, id, adjuntos.map((adjunto) => adjunto.path));
   if (problema) return { ok: false, error: problema };
   const { titulo, cuerpo, audiencia, area, sucursal, personas } = valido.data;
   const { data, error } = await supabase.rpc("comunicado_publicar", {
@@ -84,7 +89,7 @@ export async function publicarComunicado(input: unknown): Promise<ActionResult> 
     p_area: area || undefined,
     p_sucursal: sucursal || undefined,
     p_personas: personas,
-    p_adjuntos: adjuntos,
+    p_adjuntos: paraLaBase(adjuntos),
   });
   if (error || !data) return { ok: false, error: error ? comunicadoError(error, e.publicarFallo) : e.publicarFallo };
   revalidatePath("/", "layout");
@@ -98,9 +103,10 @@ export async function editarComunicado(input: unknown): Promise<ActionResult> {
   const { id, adjuntosNuevos, adjuntosQuitar, ...campos } = parsed.data;
   const valido = validarComunicado(campos);
   if (!valido.ok) return revisar(valido.errores);
+  if (!adjuntosNuevos.every((adjunto) => nombreValido(adjunto.nombre))) return { ok: false, error: e.nombreAdjuntoInvalido };
 
   const supabase = await createClient();
-  const problema = await verificarSubidos(supabase, id, adjuntosNuevos);
+  const problema = await verificarSubidos(supabase, id, adjuntosNuevos.map((adjunto) => adjunto.path));
   if (problema) return { ok: false, error: problema };
   const { titulo, cuerpo, audiencia, area, sucursal, personas } = valido.data;
   const { data, error } = await supabase.rpc("comunicado_editar", {
@@ -111,7 +117,7 @@ export async function editarComunicado(input: unknown): Promise<ActionResult> {
     p_area: area || undefined,
     p_sucursal: sucursal || undefined,
     p_personas: personas,
-    p_adjuntos_nuevos: adjuntosNuevos,
+    p_adjuntos_nuevos: paraLaBase(adjuntosNuevos),
     p_adjuntos_quitar: adjuntosQuitar,
   });
   if (error || !data) return { ok: false, error: error ? comunicadoError(error, e.editarFallo) : e.editarFallo };

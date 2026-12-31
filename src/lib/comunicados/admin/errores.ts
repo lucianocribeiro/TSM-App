@@ -3,7 +3,7 @@ import { copyComunicadosAdmin } from "@/lib/copy/comunicados-admin";
 
 const e = copyComunicadosAdmin.errors;
 
-// The hints of the announcement functions (F3-07). cuenta_con_comunicados
+// The hints of the announcement functions (F3-07, CR-12). cuenta_con_comunicados
 // belongs to the purge (src/lib/admin/cuentas.ts).
 const POR_HINT: Record<string, string> = {
   titulo_requerido: e.tituloRequerido,
@@ -12,6 +12,7 @@ const POR_HINT: Record<string, string> = {
   destinatarios_requeridos: e.destinatariosRequeridos,
   destinatario_invalido: e.destinatarioInvalido,
   limite_adjuntos: e.limiteAdjuntos,
+  nombre_adjunto_invalido: e.nombreAdjuntoInvalido,
   archivo_inexistente: e.archivoInexistente,
   comunicado_no_encontrado: e.noEncontrado,
 };

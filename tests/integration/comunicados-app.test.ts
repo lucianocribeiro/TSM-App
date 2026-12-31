@@ -86,7 +86,8 @@ async function subidos(comunicadoId: string | null, nombres: string[]) {
     if (error) throw new Error(`upload failed: ${error.message}`);
   }
   publicados.push(preparada.data.id);
-  return preparada.data;
+  const { id, paths } = preparada.data;
+  return { id, paths, adjuntos: paths.map((path, i) => ({ path, nombre: nombres[i] })) };
 }
 const existe = async (path: string) => (await service.storage.from(COMUNICADOS_BUCKET).download(path)).data !== null;
 const adjuntosDe = async (id: string) =>
@@ -173,12 +174,19 @@ describe("received", () => {
 
 describe("publishing, editing and deleting", () => {
   it("publishes with its files; only who sees it, or an Admin, gets a signed URL", async () => {
-    const { id, paths } = await subidos(null, ["uno.pdf", "dos.pdf"]);
+    const { id, paths, adjuntos: nuevosAdjuntos } = await subidos(null, ["uno.pdf", "dos.pdf"]);
     expect(paths.every((path) => path.startsWith(`${id}/`))).toBe(true);
-    expect(await gestion.publicarComunicado({ ...campos(id), adjuntos: paths })).toEqual({ ok: true });
+    expect(await gestion.publicarComunicado({ ...campos(id), adjuntos: nuevosAdjuntos })).toEqual({ ok: true });
     const adjuntos = await adjuntosDe(id);
     expect(adjuntos.map((a) => a.archivo_path)).toEqual([...paths].sort());
     expect((await recibidos(ana)).find((c) => c.id === id)).toMatchObject({ adjuntos: 2, leido: false });
+
+    // Their names, for who sees it and on the Admin's screens (CR-12).
+    const nombres = [{ id: expect.any(String), nombre: "dos.pdf" }, { id: expect.any(String), nombre: "uno.pdf" }];
+    expect(await cargarComunicado(ana.client, ana.id, id)).toMatchObject({ adjuntos: nombres });
+    expect(await cargarComunicado(beto.client, beto.id, id)).toBe("no-encontrado");
+    expect(await cargarEdicion(id)).toMatchObject({ comunicado: { adjuntos: nombres } });
+    expect((await cargarGestion())?.find((c) => c.id === id)).toMatchObject({ adjuntos: nombres });
 
     const [{ id: adjuntoId }] = adjuntos;
     for (const user of [ana, otroAdmin]) {
@@ -209,12 +217,25 @@ describe("publishing, editing and deleting", () => {
       [[paths[0], "x.pdf"], e.archivoInexistente],
       [[paths[0], falso], `«2»: ${copy.documentos.validation.fileTypeMismatch}`],
     ] as const) {
-      expect(await gestion.publicarComunicado({ ...campos(id), adjuntos })).toEqual(fallo(error));
+      expect(await gestion.publicarComunicado({ ...campos(id), adjuntos: adjuntos.map((path) => ({ path, nombre: "archivo.pdf" })) })).toEqual(fallo(error));
     }
     expect((await service.from("comunicados").select("id").in("id", [id, otra.id])).data).toEqual([]);
     // The form discards them.
     expect(await gestion.descartarAdjuntosComunicado({ paths: [paths[0], falso, otra.paths[0]] })).toEqual({ ok: true });
     for (const path of [paths[0], falso, otra.paths[0]]) expect(await existe(path)).toBe(false);
+  });
+
+  it("a name that is not valid is refused before anything is written; one from before CR-12 is still read", async () => {
+    const { id, paths } = await subidos(null, ["uno.pdf"]);
+    for (const nombre of ["carpeta/uno.pdf", "x".repeat(201), "uno\n.pdf", ""]) {
+      expect(await gestion.publicarComunicado({ ...campos(id), adjuntos: [{ path: paths[0], nombre }] }), nombre).toEqual(fallo(e.nombreAdjuntoInvalido));
+    }
+    expect((await service.from("comunicados").select("id").eq("id", id)).data).toEqual([]);
+    expect(await gestion.publicarComunicado({ ...campos(id), adjuntos: [] })).toEqual({ ok: true });
+    expect(await gestion.editarComunicado({ ...campos(id), adjuntosNuevos: [{ path: paths[0], nombre: "a/b.pdf" }], adjuntosQuitar: [] })).toEqual(fallo(e.nombreAdjuntoInvalido));
+    // What the migration leaves on the rows it finds.
+    expect((await service.from("comunicado_adjuntos").insert({ comunicado_id: id, archivo_path: paths[0], nombre: "Adjunto 1 (PDF)", subido_por: admin.id })).error).toBeNull();
+    expect(await cargarComunicado(ana.client, ana.id, id)).toMatchObject({ adjuntos: [{ nombre: "Adjunto 1 (PDF)" }] });
   });
 
   it("the database's refusals come back in es-AR", async () => {
@@ -238,8 +259,8 @@ describe("publishing, editing and deleting", () => {
   });
 
   it("editing leaves it unread, swaps files and deletes the removed one; deleting removes it all", async () => {
-    const { id, paths } = await subidos(null, ["uno.pdf", "dos.pdf"]);
-    expect(await gestion.publicarComunicado({ ...campos(id), adjuntos: paths })).toEqual({ ok: true });
+    const { id, paths, adjuntos: nuevosAdjuntos } = await subidos(null, ["uno.pdf", "dos.pdf"]);
+    expect(await gestion.publicarComunicado({ ...campos(id), adjuntos: nuevosAdjuntos })).toEqual({ ok: true });
     como(ana);
     await propias.marcarComunicadoLeido({ comunicadoId: id });
 
@@ -247,7 +268,7 @@ describe("publishing, editing and deleting", () => {
     const nuevos = await subidos(id, ["tres.pdf"]);
     expect(nuevos.id).toBe(id);
     expect(
-      await gestion.editarComunicado({ ...campos(id, { titulo: "Aviso editado" }), adjuntosNuevos: nuevos.paths, adjuntosQuitar: [quitar.id] }),
+      await gestion.editarComunicado({ ...campos(id, { titulo: "Aviso editado" }), adjuntosNuevos: nuevos.adjuntos, adjuntosQuitar: [quitar.id] }),
     ).toEqual({ ok: true });
     expect((await adjuntosDe(id)).map((a) => a.archivo_path)).toEqual([paths[1], ...nuevos.paths].sort());
     expect(await existe(paths[0])).toBe(false);
@@ -313,7 +334,7 @@ describe("management", () => {
 describe("the sweep", () => {
   it("deletes what no attachment names once it is older than 15 minutes, and nothing else", async () => {
     const { id, paths } = await subidos(null, ["uno.pdf"]);
-    expect(await gestion.publicarComunicado({ ...campos(id), adjuntos: paths })).toEqual({ ok: true });
+    expect(await gestion.publicarComunicado({ ...campos(id), adjuntos: paths.map((path) => ({ path, nombre: "archivo.pdf" })) })).toEqual({ ok: true });
     const enSuCarpeta = (await subidos(id, ["dos.pdf"])).paths[0];
     const suelto = (await subidos(null, ["tres.pdf"])).paths[0];
 

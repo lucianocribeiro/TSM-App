@@ -10,12 +10,16 @@ export const AUDIENCIAS = ["todas", "area", "sucursal", "personas"] as const sat
 
 export const GESTION_PATH = "/comunicados/gestion";
 
+// An uploaded file to attach, with the name to show for it.
+export type AdjuntoNuevo = { path: string; nombre: string };
+
 export type ComunicadoGestion = {
   id: string;
   titulo: string;
   audiencia: string;
   publicadoEn: string;
   editadoEn: string | null;
+  adjuntos: Adjunto[];
   // Of the active accounts that see it today (alcance), how many read the
   // current version.
   leyeron: number;

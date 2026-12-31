@@ -64,10 +64,10 @@ test("for everyone, with 2 attachments: the notification leads to it, opening it
   await deAna.getByTestId("notificacion").filter({ hasText: copyNotificaciones.tipos.comunicado_nuevo }).click();
   await expect(deAna).toHaveURL(new RegExp(`/comunicados/${data!.id}\\?`));
   await expect(deAna.getByRole("heading", { level: 2, name: titulo })).toBeVisible();
-  await expect(deAna.getByTestId("adjunto")).toHaveCount(2);
+  await expect(deAna.getByTestId("adjunto")).toHaveText([/^guardias\.pdf/, /^horarios\.pdf/]);
   const nueva = deAna.context().waitForEvent("page");
   const firmada = deAna.context().waitForEvent("request", (request) => request.url().includes("/storage/v1/object/sign/comunicados/"));
-  await deAna.getByRole("button", { name: formatCopy(t.detalle.verLabel, { n: "2" }) }).click();
+  await deAna.getByRole("button", { name: formatCopy(t.detalle.verLabel, { nombre: "horarios.pdf" }) }).click();
   await nueva;
   expect((await deAna.request.get((await firmada).url())).status()).toBe(200);
 

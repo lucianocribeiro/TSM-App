@@ -4,6 +4,7 @@ import { listarCuentas } from "@/lib/admin/cuentas";
 import { copyRecibos, type EstadoFilaRecibo } from "@/lib/copy/recibos";
 import { nombreCompleto } from "@/lib/cuentas/listado";
 import type { Database } from "@/lib/supabase/database.types";
+import { leerPorTandas } from "@/lib/supabase/tandas";
 import { cuentasExcluidas } from "./exclusiones";
 import { ordenarPersonas } from "./personas";
 import { ordenTipo, tiposDisponibles, type TipoRecibo } from "./tipo-recibo";
@@ -97,7 +98,7 @@ export async function filasDelPeriodo(client: Client, periodo: { id: string }): 
 
   // The period's signature evidence, filtered by period in the query itself.
   const [legajos, evidencias] = await Promise.all([
-    client.from("legajos").select("profile_id, nombres, apellido, dni").in("profile_id", ids),
+    leerPorTandas(ids, (tanda) => client.from("legajos").select("profile_id, nombres, apellido, dni").in("profile_id", tanda)),
     client
       .from("recibo_firmas")
       .select("recibo_id, recibos!recibo_firmas_recibo_fkey!inner(periodo_id)")

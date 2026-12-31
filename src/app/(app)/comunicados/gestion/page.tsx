@@ -13,6 +13,7 @@ import { textosFechas } from "@/lib/comunicados/vista";
 import { copyComunicadosAdmin } from "@/lib/copy/comunicados-admin";
 import { formatCopy } from "@/lib/copy/format";
 import { createClient } from "@/lib/supabase/server";
+import { ListaAdjuntos } from "../ListaAdjuntos";
 import { Contenido, Fallo } from "../partes";
 import { BotonBorrar } from "../SoloAdmin";
 
@@ -82,6 +83,7 @@ function Fila({ comunicado }: { comunicado: ComunicadoGestion }) {
             <span key={texto}>{texto}</span>
           ))}
         </p>
+        {comunicado.adjuntos.length > 0 ? <ListaAdjuntos adjuntos={comunicado.adjuntos} compacta /> : null}
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         <Link href={`${ruta}/lecturas`} prefetch={false} className="basis-full text-[14px] tabular-nums lg:mr-2 lg:basis-auto">

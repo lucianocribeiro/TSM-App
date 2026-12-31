@@ -125,17 +125,19 @@ test("for chosen people: read, edited (unread and told again), who read it, and 
   await completar(page, titulo, "Los esperamos.", "personas");
   await elegir(page, ana);
   await elegir(page, beto);
-  await page.getByLabel(f.adjuntosLabel).setInputFiles([pdf("programa")]);
+  await page.getByLabel(f.adjuntosLabel).setInputFiles([pdf("programa <i>2027")]);
   await page.getByRole("button", { name: f.publicar, exact: true }).click();
   await expect(aviso(page)).toContainText(a.exito.publicado);
   await expect(gestionado(page, titulo)).toContainText("2 personas");
+  await expect(gestionado(page, titulo).getByTestId("adjunto")).toHaveText([/^programa <i>2027\.pdf/]);
   const id = await idDe(titulo);
 
   // Ana opens it: read.
   const deAna = await abrirComo(browser, ana);
   await expect(mainNav(deAna).getByRole("link", { name: "Comunicados, 1 sin leer" })).toBeVisible();
   await deAna.goto(`/comunicados/${id}`);
-  await expect(deAna.getByTestId("adjunto")).toHaveText([/Adjunto 1 \(PDF\)/]);
+  await expect(deAna.getByTestId("adjunto")).toHaveText([/^programa <i>2027\.pdf/]);
+  await expect(deAna.getByTestId("adjunto").locator("i, a")).toHaveCount(0);
   await expect(mainNav(deAna).getByRole("link", { name: copy.nav.comunicados, exact: true })).toBeVisible();
   await deAna.goto("/comunicados");
   await expect(recibido(deAna, titulo)).toHaveAttribute("data-leido", "true");
@@ -151,7 +153,8 @@ test("for chosen people: read, edited (unread and told again), who read it, and 
   await page.goto(`/comunicados/${id}/editar`);
   const editado = nuevoTitulo("Capacitación editada");
   await page.getByLabel(f.titulo, { exact: true }).fill(editado);
-  await page.getByRole("button", { name: formatCopy(f.quitarLabel, { nombre: "Adjunto 1 (PDF)" }), exact: true }).click();
+  await expect(page.getByTestId("adjunto-actual")).toContainText("programa <i>2027.pdf");
+  await page.getByRole("button", { name: formatCopy(f.quitarLabel, { nombre: "programa <i>2027.pdf" }), exact: true }).click();
   await page.getByRole("button", { name: f.guardar, exact: true }).click();
   const confirmacion = page.getByRole("dialog", { name: a.confirmarEdicion.title });
   await expect(confirmacion).toContainText("Al guardar, el comunicado vuelve a quedar sin leer para todos y se avisa de nuevo.");

@@ -172,7 +172,7 @@ function comunicadoPermanente(service: TypedClient, titular: string): Promise<Co
       const comun = { titulo: "Matriz", audiencia: "personas" as const, publicado_por: titular };
       await primera(service.from("comunicados").insert({ id: comunicado, cuerpo: "Matriz", ...comun }).select("id"));
       await primera(service.from("comunicado_destinatarios").insert({ comunicado_id: comunicado, profile_id: titular }).select("profile_id"));
-      await primera(service.from("comunicado_adjuntos").insert({ comunicado_id: comunicado, archivo_path: path, subido_por: titular }).select("id"));
+      await primera(service.from("comunicado_adjuntos").insert({ comunicado_id: comunicado, archivo_path: path, nombre: "matriz.pdf", subido_por: titular }).select("id"));
       await primera(service.from("comunicado_lecturas").insert({ comunicado_id: comunicado, profile_id: titular, version: 1 }).select("version"));
       await primera(
         service
@@ -1021,7 +1021,7 @@ export const TABLAS: Record<
     estado: (service, _titular, o) => filas(service.from("comunicado_adjuntos").select("*").eq("comunicado_id", o.comunicado)),
     ops: {
       select: (c, _l, _t, o) => r(c.from("comunicado_adjuntos").select("id").eq("comunicado_id", o.comunicado)),
-      insert: (c, _l, t, o) => r(c.from("comunicado_adjuntos").insert({ comunicado_id: o.comunicado, archivo_path: `${o.comunicado}/${randomUUID()}.pdf`, subido_por: t.id }).select("id")),
+      insert: (c, _l, t, o) => r(c.from("comunicado_adjuntos").insert({ comunicado_id: o.comunicado, archivo_path: `${o.comunicado}/${randomUUID()}.pdf`, nombre: "matriz.pdf", subido_por: t.id }).select("id")),
       update: (c, _l, _t, o) => r(c.from("comunicado_adjuntos").update({ subido_en: new Date().toISOString() }).eq("comunicado_id", o.comunicado).select("id")),
       delete: (c, _l, _t, o) => r(c.from("comunicado_adjuntos").delete().eq("comunicado_id", o.comunicado).select("id")),
     },

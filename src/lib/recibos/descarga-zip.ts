@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { copyRecibos } from "@/lib/copy/recibos";
 import { copyTiposRecibo } from "@/lib/copy/tipos-recibo";
 import type { Database } from "@/lib/supabase/database.types";
+import { leerPorTandas } from "@/lib/supabase/tandas";
 import { cuentasExcluidas } from "./exclusiones";
 import { parseReciboPath } from "./paths";
 import { ordenarPersonas, parteAscii } from "./personas";
@@ -155,7 +156,7 @@ export async function zipDelPeriodo(client: Client, periodoId: string, ahora: Da
   if (filas.length === 0) return fallo(409, e.sinRecibos);
 
   const ids = [...new Set(filas.map((fila) => fila.empleado_id))];
-  const legajos = await client.from("legajos").select("profile_id, nombres, apellido").in("profile_id", ids);
+  const legajos = await leerPorTandas(ids, (tanda) => client.from("legajos").select("profile_id, nombres, apellido").in("profile_id", tanda));
   if (legajos.error) return fallo(500, e.fallo);
 
   const plan = planDescarga(periodo.data, filas, legajos.data ?? []);

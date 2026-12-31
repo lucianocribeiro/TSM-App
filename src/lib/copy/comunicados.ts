@@ -19,9 +19,8 @@ export type CopyComunicados = {
     title: string;
     volver: string;
     adjuntos: string;
-    // {n}: its place in the list, {formato}: PDF, JPG or PNG.
-    adjuntoN: string;
     ver: string;
+    // {nombre}: the file's.
     verLabel: string;
   };
   errors: { listaFallo: string; detalleFallo: string; leerFallo: string; verFallo: string; noEncontrado: string };
@@ -42,9 +41,8 @@ export const copyComunicados: CopyComunicados = {
     title: "Comunicado",
     volver: "Volver",
     adjuntos: "Adjuntos",
-    adjuntoN: "Adjunto {n} ({formato})",
     ver: "Ver",
-    verLabel: "Ver el adjunto {n}",
+    verLabel: "Ver {nombre}",
   },
   errors: {
     listaFallo: "No pudimos cargar tus comunicados. Actualizá la página para volver a intentar.",

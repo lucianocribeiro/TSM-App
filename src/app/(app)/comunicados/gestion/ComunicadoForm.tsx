@@ -23,7 +23,6 @@ import {
   type Persona,
 } from "@/lib/comunicados/admin/tipos";
 import { validarAdjuntos, validarComunicado, type ComunicadoErrores } from "@/lib/comunicados/admin/validacion";
-import { nombreAdjunto } from "@/lib/comunicados/vista";
 import { copyComunicados } from "@/lib/copy/comunicados";
 import { copyComunicadosAdmin } from "@/lib/copy/comunicados-admin";
 import { formatCopy } from "@/lib/copy/format";
@@ -59,10 +58,7 @@ export function ComunicadoForm({ opciones, comunicado }: { opciones: OpcionesFor
   const [confirmando, setConfirmando] = useState(false);
   const [pendiente, startTransition] = useTransition();
 
-  // Each keeps its number while others are taken out.
-  const actuales = (comunicado?.adjuntos ?? [])
-    .map((adjunto, i) => ({ id: adjunto.id, nombre: nombreAdjunto(i, adjunto.formato) }))
-    .filter((adjunto) => !quitados.includes(adjunto.id));
+  const actuales = (comunicado?.adjuntos ?? []).filter((adjunto) => !quitados.includes(adjunto.id));
 
   function cambiar(cambios: Partial<Omit<ComunicadoCampos, "personas">>) {
     setCampos((previos) => ({ ...previos, ...cambios }));
@@ -94,10 +90,10 @@ export function ComunicadoForm({ opciones, comunicado }: { opciones: OpcionesFor
           preparar: prepararAdjuntosComunicado,
           subirArchivo,
           descartar: descartarAdjuntosComunicado,
-          guardar: (idNuevo, paths) =>
+          guardar: (idNuevo, adjuntos) =>
             comunicado
-              ? editarComunicado({ id: comunicado.id, ...datos, adjuntosNuevos: paths, adjuntosQuitar: quitados })
-              : publicarComunicado({ id: idNuevo, ...datos, adjuntos: paths }),
+              ? editarComunicado({ id: comunicado.id, ...datos, adjuntosNuevos: adjuntos, adjuntosQuitar: quitados })
+              : publicarComunicado({ id: idNuevo, ...datos, adjuntos }),
         },
         idComunicado.current,
         archivos,
@@ -205,9 +201,9 @@ export function ComunicadoForm({ opciones, comunicado }: { opciones: OpcionesFor
             <ul aria-label={t.adjuntosActuales} className="rounded-md border border-line-soft">
               {actuales.map((adjunto) => (
                 <li key={adjunto.id} data-testid="adjunto-actual" className="flex items-center justify-between gap-3 border-b border-line-soft px-3 py-2 last:border-b-0">
-                  <span className="text-[14px]">{adjunto.nombre}</span>
+                  <span className="min-w-0 text-[14px] [overflow-wrap:anywhere]">{adjunto.nombre}</span>
                   <span className="flex shrink-0 gap-3">
-                    <button type="button" aria-label={`${copyComunicados.detalle.ver} ${adjunto.nombre}`} onClick={() => void ver(adjunto.id)} disabled={pendiente} className={enlace}>
+                    <button type="button" aria-label={formatCopy(copyComunicados.detalle.verLabel, { nombre: adjunto.nombre })} onClick={() => void ver(adjunto.id)} disabled={pendiente} className={enlace}>
                       {copyComunicados.detalle.ver}
                     </button>
                     <button

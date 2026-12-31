@@ -393,6 +393,11 @@ const TEXTO_COMUNICADO = [
   "De lunes a viernes abrimos de 8 a 16. Los sábados, de 8 a 12.",
   "En los adjuntos está el detalle por sucursal y el cronograma de guardias.\nSi tenés dudas, hablá con tu responsable.",
 ].join("\n\n");
+// One short and one long (CR-12).
+const NOMBRES_ADJUNTOS = [
+  "Cronograma de guardias.pdf",
+  "Detalle_de_horarios_por_sucursal_y_por_sector_para_la_temporada_de_verano_2027_version_final_revisada_por_administracion.pdf",
+];
 type ComunicadoVisual = { titulo: string; dia: number; personas: string[]; editado?: number; adjuntos?: number; leyeron?: string[] };
 async function comunicadoVisual(adminId: string, { titulo, dia, personas, editado, adjuntos = 0, leyeron = [] }: ComunicadoVisual): Promise<string> {
   const service = localServiceClient();
@@ -415,7 +420,7 @@ async function comunicadoVisual(adminId: string, { titulo, dia, personas, editad
     const archivo_path = `${id}/${randomUUID()}.pdf`;
     const subida = await service.storage.from("comunicados").upload(archivo_path, Buffer.from("%PDF-1.4 visual"), { contentType: "application/pdf" });
     expect(subida.error).toBeNull();
-    expect((await service.from("comunicado_adjuntos").insert({ comunicado_id: id, archivo_path, subido_por: adminId })).error).toBeNull();
+    expect((await service.from("comunicado_adjuntos").insert({ comunicado_id: id, archivo_path, nombre: NOMBRES_ADJUNTOS[i], subido_por: adminId })).error).toBeNull();
   }
   if (leyeron.length > 0) {
     const lecturas = leyeron.map((profile_id, i) => ({ comunicado_id: id, profile_id, version, leido_en: fecha((editado ?? dia) + i + 1) }));

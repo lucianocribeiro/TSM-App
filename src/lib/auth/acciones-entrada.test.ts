@@ -201,6 +201,7 @@ const AL = "app/(app)/aprobaciones/licencias/actions.ts#";
 const CO = "app/(app)/comunicados/actions.ts#";
 const CG = "app/(app)/comunicados/gestion/actions.ts#";
 const camposComunicado = { id: ID, titulo: "Aviso", cuerpo: "Texto", audiencia: "todas", area: "", sucursal: "", personas: [] };
+const adjuntoComunicado = { path: `${ID}/${FILE_ID}.pdf`, nombre: "a.pdf" };
 const publicacion = { ...camposComunicado, adjuntos: [] };
 const edicion = { ...camposComunicado, adjuntosNuevos: [], adjuntosQuitar: [] };
 const archivoComunicado = { fileName: "a.pdf", mimeType: "application/pdf", sizeBytes: 120 };
@@ -482,8 +483,8 @@ const CASOS: Caso[] = [
     copyComunicadosAdmin.errors.prepararFallo,
   ),
   caso(`${CG}descartarAdjuntosComunicado`, "admin", comunicadosAdmin.descartarAdjuntosComunicado, { paths: [`${ID}/${FILE_ID}.pdf`] }, raiz({ paths: [`${ID}/${FILE_ID}.pdf`] }), copyComunicadosAdmin.errors.descartarFallo),
-  caso(`${CG}publicarComunicado`, "admin", comunicadosAdmin.publicarComunicado, publicacion, [...raiz(publicacion), { ...publicacion, publicado_por: ID }, { ...publicacion, adjuntosQuitar: [] }], copyComunicadosAdmin.errors.publicarFallo),
-  caso(`${CG}editarComunicado`, "admin", comunicadosAdmin.editarComunicado, edicion, [...raiz(edicion), { ...edicion, version: 9 }, { ...edicion, adjuntos: [] }], copyComunicadosAdmin.errors.editarFallo),
+  caso(`${CG}publicarComunicado`, "admin", comunicadosAdmin.publicarComunicado, publicacion, [...raiz(publicacion), { ...publicacion, publicado_por: ID }, { ...publicacion, adjuntosQuitar: [] }, { ...publicacion, adjuntos: [adjuntoComunicado.path] }, { ...publicacion, adjuntos: [{ ...adjuntoComunicado, id: ID }] }], copyComunicadosAdmin.errors.publicarFallo),
+  caso(`${CG}editarComunicado`, "admin", comunicadosAdmin.editarComunicado, edicion, [...raiz(edicion), { ...edicion, version: 9 }, { ...edicion, adjuntos: [] }, { ...edicion, adjuntosNuevos: [{ ...adjuntoComunicado, id: ID }] }], copyComunicadosAdmin.errors.editarFallo),
   caso(`${CG}borrarComunicado`, "admin", comunicadosAdmin.borrarComunicado, { comunicadoId: ID }, [...raiz({ comunicadoId: ID }), { comunicadoId: ID, titulo: "x" }], copyComunicadosAdmin.errors.borrarFallo),
 
   // The bell (F3-02)

@@ -31,6 +31,7 @@ const PERMISO = { code: "42501" };
 const NO_ENCONTRADO = { code: "P0002", hint: "comunicado_no_encontrado" };
 const AUDIENCIA = { code: "22023", hint: "audiencia_invalida" };
 const ARCHIVO = { code: "22023", hint: "archivo_inexistente" };
+const NOMBRE = { code: "22023", hint: "nombre_adjunto_invalido" };
 const LIMITE = { code: "55000", hint: "limite_adjuntos" };
 const DESTINATARIO = { code: "55000", hint: "destinatario_invalido" };
 const INMUTABLE = { code: "55000", hint: "registro_inmutable" };
@@ -92,6 +93,8 @@ async function archivos(id: string, cuantos: number): Promise<string[]> {
   objetos.push(...paths);
   return paths;
 }
+// What the functions take: each path with its name.
+const conNombre = (paths: string[], nombre = "adjunto.pdf") => paths.map((ruta) => ({ ruta, nombre }));
 const existe = async (path: string) => (await service.storage.from(COMUNICADOS_BUCKET).download(path)).data !== null;
 
 async function filas<T>(consulta: PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
@@ -230,7 +233,7 @@ describe("comunicado_publicar", () => {
   it("stores it at version 1, with its files, and tells who sees it now but who publishes", async () => {
     const id = randomUUID();
     const paths = await archivos(id, 2);
-    expect(await publicado({ p_id: id, p_adjuntos: paths })).toBe(id);
+    expect(await publicado({ p_id: id, p_adjuntos: conNombre(paths) })).toBe(id);
     const { comunicado, adjuntos } = await foto(id);
     expect(comunicado).toEqual([
       expect.objectContaining({ titulo: TEXTO.p_titulo, cuerpo: TEXTO.p_cuerpo, audiencia: "todas", version: 1, publicado_por: admin.id, editado_por: null, editado_en: null }),
@@ -260,11 +263,23 @@ describe("comunicado_publicar", () => {
       ["nobody chosen", { p_audiencia: "personas" }, { code: "22023", hint: "destinatarios_requeridos" }],
       ["unknown person", { p_audiencia: "personas", p_personas: [ana.id, randomUUID()] }, DESTINATARIO],
       ["deactivated person", { p_audiencia: "personas", p_personas: [ana.id, inactivo.id] }, DESTINATARIO],
-      ["six files", { p_adjuntos: Array.from({ length: 6 }, () => rutaDe(id)) }, LIMITE],
-      ["a file not stored", { p_adjuntos: [bueno, rutaDe(id)] }, ARCHIVO],
-      ["a file of another folder", { p_adjuntos: [bueno, deOtro] }, ARCHIVO],
-      ["a malformed path", { p_adjuntos: [`${id}/x.pdf`] }, ARCHIVO],
+      ["six files", { p_adjuntos: conNombre(Array.from({ length: 6 }, () => rutaDe(id))) }, LIMITE],
+      ["a file not stored", { p_adjuntos: conNombre([bueno, rutaDe(id)]) }, ARCHIVO],
+      ["a file of another folder", { p_adjuntos: conNombre([bueno, deOtro]) }, ARCHIVO],
+      ["a malformed path", { p_adjuntos: conNombre([`${id}/x.pdf`]) }, ARCHIVO],
     ];
+    for (const [que, item] of [
+      ["with a slash", { ruta: bueno, nombre: "carpeta/a.pdf" }],
+      ["with a backslash", { ruta: bueno, nombre: "carpeta\\a.pdf" }],
+      ["over 200", { ruta: bueno, nombre: "x".repeat(201) }],
+      ["with a line break", { ruta: bueno, nombre: "a\nb.pdf" }],
+      ["with DEL", { ruta: bueno, nombre: "a\u007fb.pdf" }],
+      ["blank", { ruta: bueno, nombre: " " }],
+      ["missing", { ruta: bueno }],
+    ] as const) {
+      casos.push([`a name ${que}`, { p_adjuntos: [item] }, NOMBRE]);
+    }
+    casos.push(["attachments that are not a list", { p_adjuntos: { ruta: bueno, nombre: "a.pdf" } }, ARCHIVO]);
     for (const [nombre, args, esperado] of casos) {
       expect((await publicar(admin, { p_id: id, ...args })).error, nombre).toMatchObject(esperado);
       expect(await foto(id), nombre).toEqual(VACIO);
@@ -273,7 +288,7 @@ describe("comunicado_publicar", () => {
 
   it("the limits themselves are taken: 150, 10,000 and 5 files; an id is used once", async () => {
     const id = randomUUID();
-    const args = { p_id: id, p_titulo: "x".repeat(150), p_cuerpo: "x".repeat(10_000), p_adjuntos: await archivos(id, 5) };
+    const args = { p_id: id, p_titulo: "x".repeat(150), p_cuerpo: "x".repeat(10_000), p_adjuntos: conNombre(await archivos(id, 5)) };
     await publicado(args);
     expect((await publicar(admin, { p_id: id })).error).toMatchObject({ code: "23505" });
     expect((await foto(id)).adjuntos).toHaveLength(5);
@@ -299,24 +314,43 @@ describe("comunicado_editar", () => {
   it("removes and adds files within the limit, and returns the removed paths", async () => {
     const id = randomUUID();
     const paths = await archivos(id, 5);
-    await publicado({ p_id: id, p_adjuntos: paths });
+    await publicado({ p_id: id, p_adjuntos: conNombre(paths) });
     const [nuevo] = await archivos(id, 1);
     const antes = await foto(id);
     const [primero] = antes.adjuntos;
-    expect((await editar(admin, id, { p_adjuntos_nuevos: [nuevo] })).error).toMatchObject(LIMITE);
-    expect((await editar(admin, id, { p_adjuntos_quitar: [primero.id], p_adjuntos_nuevos: [rutaDe(id)] })).error).toMatchObject(ARCHIVO);
+    expect((await editar(admin, id, { p_adjuntos_nuevos: conNombre([nuevo]) })).error).toMatchObject(LIMITE);
+    expect((await editar(admin, id, { p_adjuntos_quitar: [primero.id], p_adjuntos_nuevos: conNombre([rutaDe(id)]) })).error).toMatchObject(ARCHIVO);
     expect((await editar(admin, id, { p_adjuntos_quitar: [randomUUID()] })).error).toMatchObject(ARCHIVO);
     expect(await foto(id)).toEqual(antes);
 
-    const { data, error } = await editar(admin, id, { p_adjuntos_quitar: [primero.id], p_adjuntos_nuevos: [nuevo] });
+    const { data, error } = await editar(admin, id, { p_adjuntos_quitar: [primero.id], p_adjuntos_nuevos: conNombre([nuevo]) });
     expect(error).toBeNull();
     expect(data).toEqual([primero.archivo_path]);
     expect((await foto(id)).adjuntos.map((a) => a.archivo_path)).toEqual([...paths.filter((p) => p !== primero.archivo_path), nuevo].sort());
   });
 
+  it("each attachment keeps its name (CR-12); a bad one refuses the edit and changes nothing", async () => {
+    const id = randomUUID();
+    const [uno, dos, tres] = await archivos(id, 3);
+    const largo = `${"ñ".repeat(196)}.pdf`;
+    await publicado({ p_id: id, p_adjuntos: [{ ruta: uno, nombre: "Guía <b>2027 (final).pdf" }, { ruta: dos, nombre: largo }] });
+    const nombres = async () => new Map((await foto(id)).adjuntos.map((a) => [a.archivo_path, a.nombre]));
+    expect(await nombres()).toEqual(new Map([[uno, "Guía <b>2027 (final).pdf"], [dos, largo]]));
+    const antes = await foto(id);
+    for (const nombre of ["a/b.pdf", "x".repeat(201), "a\tb.pdf"]) {
+      expect((await editar(admin, id, { p_adjuntos_nuevos: conNombre([tres], nombre) })).error, nombre).toMatchObject(NOMBRE);
+    }
+    expect(await foto(id)).toEqual(antes);
+    expect((await editar(admin, id, { p_adjuntos_nuevos: conNombre([tres], "tres.pdf") })).error).toBeNull();
+    expect((await nombres()).get(tres)).toBe("tres.pdf");
+    // Nor by any other way in.
+    const directo = await service.from("comunicado_adjuntos").insert({ comunicado_id: id, archivo_path: rutaDe(id), nombre: "a/b.pdf", subido_por: admin.id });
+    expect(directo.error).toMatchObject({ code: "23514" });
+  });
+
   it("does not remove a file of another announcement", async () => {
     const otro = randomUUID();
-    await publicado({ p_id: otro, p_adjuntos: await archivos(otro, 1) });
+    await publicado({ p_id: otro, p_adjuntos: conNombre(await archivos(otro, 1)) });
     const [ajeno] = (await foto(otro)).adjuntos;
     const id = await publicado();
     expect((await editar(admin, id, { p_adjuntos_quitar: [ajeno.id] })).error).toMatchObject(ARCHIVO);
@@ -357,7 +391,7 @@ describe("comunicado_borrar", () => {
     const id = randomUUID();
     const paths = await archivos(id, 2);
     const otro = await publicado();
-    await publicado({ p_id: id, p_audiencia: "personas", p_personas: [ana.id, beto.id], p_adjuntos: paths });
+    await publicado({ p_id: id, p_audiencia: "personas", p_personas: [ana.id, beto.id], p_adjuntos: conNombre(paths) });
     expect((await leer(ana, id)).error).toBeNull();
     expect((await editar(admin, id, { p_audiencia: "personas", p_personas: [ana.id, beto.id] })).error).toBeNull();
     const otroAntes = await foto(otro);
@@ -410,7 +444,7 @@ describe("who writes", () => {
 
   it("the triggers refuse, for the service role too, any direct change and any delete", async () => {
     const id = randomUUID();
-    await publicado({ p_id: id, p_audiencia: "personas", p_personas: [ana.id], p_adjuntos: await archivos(id, 1) });
+    await publicado({ p_id: id, p_audiencia: "personas", p_personas: [ana.id], p_adjuntos: conNombre(await archivos(id, 1)) });
     expect((await leer(ana, id)).error).toBeNull();
     const borrado = await publicado();
     expect((await borrar(admin, borrado)).error).toBeNull();
@@ -461,7 +495,7 @@ describe("the comunicados bucket", () => {
     };
     const path = rutaDe(id, "png");
     expect(await sube(admin.client, path)).toBe(true);
-    await publicado({ p_id: id, p_adjuntos: [path] });
+    await publicado({ p_id: id, p_adjuntos: conNombre([path]) });
     expect(await sube(adminDos.client, rutaDe(id, "png"))).toBe(true);
     expect(await sube(admin.client, `${id}/otro.png`)).toBe(false);
     for (const c of [ana.client, inactivo.porToken, anonClient()]) expect(await sube(c, rutaDe(id, "png"))).toBe(false);
@@ -470,7 +504,10 @@ describe("the comunicados bucket", () => {
   it("each account reads the attachments of what it sees; an Admin every object", async () => {
     const id = randomUUID();
     const [adjunto, suelto] = await archivos(id, 2);
-    await publicado({ p_id: id, p_audiencia: "area", p_area: ventas, p_adjuntos: [adjunto] });
+    await publicado({ p_id: id, p_audiencia: "area", p_area: ventas, p_adjuntos: conNombre([adjunto]) });
+    const nombres = async (c: TypedClient) => (await filas(c.from("comunicado_adjuntos").select("nombre").eq("comunicado_id", id))).map((a) => a.nombre);
+    expect(await nombres(ana.client)).toEqual(["adjunto.pdf"]);
+    for (const c of [beto.client, caro.client, inactivo.porToken]) expect(await nombres(c)).toEqual([]);
     expect(await baja(ana.client, adjunto)).toBe(true);
     expect((await bucket(ana.client).createSignedUrl(adjunto, 300)).error).toBeNull();
     expect(await baja(ana.client, suelto)).toBe(false);
@@ -486,7 +523,7 @@ describe("the comunicados bucket", () => {
   it("only an Admin deletes, and only what no attachment names", async () => {
     const id = randomUUID();
     const [adjunto, suelto] = await archivos(id, 2);
-    await publicado({ p_id: id, p_adjuntos: [adjunto] });
+    await publicado({ p_id: id, p_adjuntos: conNombre([adjunto]) });
     for (const c of [ana.client, inactivo.porToken, anonClient()]) {
       await bucket(c).remove([suelto]);
       expect(await existe(suelto)).toBe(true);
@@ -545,7 +582,7 @@ describe("at the same time", () => {
     for (let ronda = 0; ronda < 40; ronda++) {
       const [path] = await archivos(id, 1);
       const [edicion, borrado] = await Promise.all([
-        new Promise((listo) => setTimeout(listo, DEMORAS[ronda % DEMORAS.length])).then(() => editar(admin, id, { p_adjuntos_nuevos: [path] })),
+        new Promise((listo) => setTimeout(listo, DEMORAS[ronda % DEMORAS.length])).then(() => editar(admin, id, { p_adjuntos_nuevos: conNombre([path]) })),
         adminDos.client.storage.from(COMUNICADOS_BUCKET).remove([path]),
       ]);
       const { adjuntos } = await foto(id);
@@ -573,7 +610,7 @@ describe("purgar_cuenta", () => {
     const id = await publicado();
     expect((await editar(edito, id)).error).toBeNull();
     // Attached and nothing else: only on the table (attaching edits).
-    expect((await service.from("comunicado_adjuntos").insert({ comunicado_id: id, archivo_path: rutaDe(id), subido_por: adjunto.id })).error).toBeNull();
+    expect((await service.from("comunicado_adjuntos").insert({ comunicado_id: id, archivo_path: rutaDe(id), nombre: "purga.pdf", subido_por: adjunto.id })).error).toBeNull();
     const delBorrado = await publicado({}, publicoBorrado);
     expect((await borrar(borro, delBorrado)).error).toBeNull();
 

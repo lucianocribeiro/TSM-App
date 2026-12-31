@@ -67,6 +67,7 @@ export type CopyComunicadosAdmin = {
     limiteAdjuntos: string;
     // {archivo}, {error}.
     archivo: string;
+    nombreAdjuntoInvalido: string;
     archivoInexistente: string;
     // {archivo}.
     subirPublicar: string;
@@ -183,6 +184,7 @@ export const copyComunicadosAdmin: CopyComunicadosAdmin = {
     personasDesactivadas: "Quitá a las personas desactivadas antes de guardar.",
     limiteAdjuntos: "Podés adjuntar hasta 5 archivos.",
     archivo: "«{archivo}»: {error}",
+    nombreAdjuntoInvalido: "El nombre de alguno de los archivos no es válido. Cambiale el nombre y volvé a adjuntarlo.",
     archivoInexistente: "Alguno de los adjuntos ya no está disponible. Actualizá la página y volvé a intentar.",
     subirPublicar: "No pudimos subir «{archivo}». No se publicó el comunicado. Volvé a intentar.",
     subirEditar: "No pudimos subir «{archivo}». No se guardaron los cambios. Volvé a intentar.",
