@@ -84,7 +84,7 @@ function Fila({ comunicado }: { comunicado: ComunicadoGestion }) {
         </p>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
-        <Link href={`${ruta}/lecturas`} prefetch={false} className="mr-2 text-[14px] tabular-nums">
+        <Link href={`${ruta}/lecturas`} prefetch={false} className="basis-full text-[14px] tabular-nums lg:mr-2 lg:basis-auto">
           {textoLeidoPor(comunicado.leyeron, comunicado.alcance)}
         </Link>
         <Link
