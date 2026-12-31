@@ -3,11 +3,12 @@ import { copy } from "@/lib/copy/es-AR";
 import { getNavItems, isActivePath } from "./nav";
 
 describe("getNavItems", () => {
-  it("shows Mi Legajo, Mis Recibos and Licencias to an empleado", () => {
+  it("shows Mi Legajo, Mis Recibos, Licencias and Comunicados (F3-08) to an empleado", () => {
     expect(getNavItems("empleado")).toEqual([
       { href: "/mi-legajo", label: copy.nav.miLegajo, number: "01" },
       { href: "/mis-recibos", label: copy.nav.misRecibos, number: "02" },
       { href: "/mis-licencias", label: copy.nav.misLicencias, number: "03" },
+      { href: "/comunicados", label: copy.nav.comunicados, number: "04" },
     ]);
   });
 
@@ -22,17 +23,18 @@ describe("getNavItems", () => {
     expect(delAdmin.filter((item) => item.badge).map((item) => [item.href, item.badge])).toEqual([["/mis-recibos", "3"]]);
   });
 
-  it("shows Mi Legajo, Mis Recibos (CR-8), Licencias (F3-04), Legajos, Ausencias (F3-06), Aprobaciones, Recibos, Usuarios and Configuración to an admin, numbered in order", () => {
+  it("shows Mi Legajo, Mis Recibos (CR-8), Licencias (F3-04), Comunicados (F3-08), Legajos, Ausencias (F3-06), Aprobaciones, Recibos, Usuarios and Configuración to an admin, numbered in order", () => {
     expect(getNavItems("admin")).toEqual([
       { href: "/mi-legajo", label: copy.nav.miLegajo, number: "01" },
       { href: "/mis-recibos", label: copy.nav.misRecibos, number: "02" },
       { href: "/mis-licencias", label: copy.nav.misLicencias, number: "03" },
-      { href: "/legajos", label: copy.nav.legajos, number: "04" },
-      { href: "/ausencias", label: copy.nav.ausencias, number: "05" },
-      { href: "/aprobaciones", label: copy.nav.aprobaciones, number: "06" },
-      { href: "/recibos", label: copy.nav.recibos, number: "07" },
-      { href: "/usuarios", label: copy.nav.usuarios, number: "08" },
-      { href: "/configuracion", label: copy.nav.configuracion, number: "09" },
+      { href: "/comunicados", label: copy.nav.comunicados, number: "04" },
+      { href: "/legajos", label: copy.nav.legajos, number: "05" },
+      { href: "/ausencias", label: copy.nav.ausencias, number: "06" },
+      { href: "/aprobaciones", label: copy.nav.aprobaciones, number: "07" },
+      { href: "/recibos", label: copy.nav.recibos, number: "08" },
+      { href: "/usuarios", label: copy.nav.usuarios, number: "09" },
+      { href: "/configuracion", label: copy.nav.configuracion, number: "10" },
     ]);
   });
 });
@@ -61,6 +63,16 @@ describe("getNavItems: Ausencias (F3-06)", () => {
     expect(getNavItems("empleado").map((item) => item.href)).not.toContain("/ausencias");
     const hrefs = getNavItems("admin").map((item) => item.href);
     expect(hrefs.indexOf("/ausencias")).toBe(hrefs.indexOf("/legajos") + 1);
+  });
+});
+
+describe("getNavItems: Comunicados (F3-08)", () => {
+  it("adds the unread count to Comunicados only, with its accessible name; nothing at zero", () => {
+    for (const rol of ["empleado", "admin"] as const) {
+      const conConteo = getNavItems(rol, { comunicadosSinLeer: 2 }).filter((item) => item.badge);
+      expect(conConteo.map((item) => [item.href, item.badge, item.ariaLabel])).toEqual([["/comunicados", "2", "Comunicados, 2 sin leer"]]);
+      expect(getNavItems(rol, { comunicadosSinLeer: 0 }).some((item) => item.badge || item.ariaLabel)).toBe(false);
+    }
   });
 });
 

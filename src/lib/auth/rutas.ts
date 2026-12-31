@@ -26,6 +26,14 @@ export const RUTAS = [
   { patron: "/mis-recibos", clase: "autenticada" },
   { patron: "/mis-licencias", clase: "autenticada" },
   { patron: "/mis-licencias/[id]", clase: "autenticada" },
+  // F3-08: the announcements. The Admin's fixed paths go before [id]: the
+  // first match decides.
+  { patron: "/comunicados/gestion", clase: "admin" },
+  { patron: "/comunicados/nuevo", clase: "admin" },
+  { patron: "/comunicados/[id]/editar", clase: "admin" },
+  { patron: "/comunicados/[id]/lecturas", clase: "admin" },
+  { patron: "/comunicados", clase: "autenticada" },
+  { patron: "/comunicados/[id]", clase: "autenticada" },
   // Admin only.
   { patron: "/legajos", clase: "admin" },
   { patron: "/legajos/exportaciones", clase: "admin" },
@@ -50,7 +58,7 @@ export const RUTAS = [
 
 // Admin sections: anything below them is Admin only as well, even a path
 // with no page (it then gets the not-found page, but only for an Admin).
-const SECCIONES_ADMIN = ["/legajos", "/ausencias", "/usuarios", "/aprobaciones", "/configuracion", "/recibos"];
+const SECCIONES_ADMIN = ["/legajos", "/ausencias", "/usuarios", "/aprobaciones", "/configuracion", "/recibos", "/comunicados/gestion", "/comunicados/nuevo"];
 
 function coincide(patron: string, pathname: string): boolean {
   const a = patron.split("/");

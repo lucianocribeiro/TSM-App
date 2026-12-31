@@ -4,6 +4,8 @@ import { inventarioAcciones } from "@/lib/auth/acciones-inventario.test-helpers"
 import { CAMBIAR_PASSWORD_PATH, HOME_PATH, LOGIN_PATH } from "@/lib/auth/gate";
 import { LOGIN_INACTIVIDAD } from "@/lib/auth/guardia";
 import { copy } from "@/lib/copy/es-AR";
+import { copyComunicados } from "@/lib/copy/comunicados";
+import { copyComunicadosAdmin } from "@/lib/copy/comunicados-admin";
 import { copyLicencias } from "@/lib/copy/licencias";
 import { copyLicenciasAdmin } from "@/lib/copy/licencias-admin";
 import { copyMisRecibos } from "@/lib/copy/mis-recibos";
@@ -63,6 +65,8 @@ const estadoFirmas = await import("@/app/(app)/recibos/estado/actions");
 const misRecibos = await import("@/app/(app)/mis-recibos/actions");
 const misLicencias = await import("@/app/(app)/mis-licencias/actions");
 const licenciasAdmin = await import("@/app/(app)/aprobaciones/licencias/actions");
+const comunicados = await import("@/app/(app)/comunicados/actions");
+const comunicadosAdmin = await import("@/app/(app)/comunicados/gestion/actions");
 const inclusion = await import("@/app/(app)/configuracion/recibos/actions");
 const notificaciones = await import("@/lib/notificaciones/actions");
 const auth = await import("@/lib/auth/actions");
@@ -244,7 +248,116 @@ const subidaAjena = () => ({ licenciaId: licenciaAjena.id, fileName: "a.pdf", mi
 const AL = "app/(app)/aprobaciones/licencias/actions.ts#";
 const laErrors = copyLicenciasAdmin.errors;
 
+// F3-08: an announcement with one attachment, for an account outside the
+// fixtures and published by it (setup only; it stays in the local database
+// with that account). It must stay as it was, unread, and no fixture account
+// may publish one.
+const CO = "app/(app)/comunicados/actions.ts#";
+const CG = "app/(app)/comunicados/gestion/actions.ts#";
+const PROPIOS_COMUNICADOS = "any active role (Empleado or Admin) acts here only on the announcements it sees";
+const coErrors = copyComunicados.errors;
+const cgErrors = copyComunicadosAdmin.errors;
+let comunicadoAjeno = { id: "", adjuntoId: "", path: "", destinatario: "" };
+let comunicadoAjenoAntes: unknown = null;
+async function fotoComunicado() {
+  const service = serviceClient();
+  const { data, error } = await service
+    .from("comunicados")
+    .select("*, comunicado_adjuntos(*), comunicado_destinatarios(*), comunicado_lecturas(*)")
+    .eq("id", comunicadoAjeno.id)
+    .single();
+  if (error) throw new Error(`announcement read failed: ${error.message}`);
+  const { data: archivo } = await service.storage.from("comunicados").download(comunicadoAjeno.path);
+  return { data, archivo: archivo ? await archivo.text() : null };
+}
+async function comunicadosSinCambios() {
+  expect(await fotoComunicado()).toEqual(comunicadoAjenoAntes);
+  expect((await serviceClient().from("comunicados").select("id").in("publicado_por", creadoresFrontera)).data).toEqual([]);
+}
+const archivoComunicado = { fileName: "a.pdf", mimeType: "application/pdf", sizeBytes: 10 };
+const camposComunicado = (id: string) => ({
+  id,
+  titulo: "Intento",
+  cuerpo: "Intento",
+  audiencia: "personas",
+  area: "",
+  sucursal: "",
+  personas: [comunicadoAjeno.destinatario],
+});
+const edicionComunicado = (id: string) => ({ ...camposComunicado(id), adjuntosNuevos: [], adjuntosQuitar: [] });
+const tituloVacio = { ok: false, error: copy.miLegajo.errors.revisarCampos, fieldErrors: { titulo: cgErrors.tituloRequerido } };
+
 const CASOS: Record<string, Caso> = {
+  // /comunicados (F3-08)
+  [`${CO}marcarComunicadoLeido`]: {
+    clase: "empleado",
+    rechazo: noAutorizado,
+    llamar: () => comunicados.marcarComunicadoLeido({ comunicadoId: comunicadoAjeno.id }),
+    ajeno: { llamar: () => comunicados.marcarComunicadoLeido({ comunicadoId: comunicadoAjeno.id }), esperado: fallo(coErrors.noEncontrado) },
+    invalido: { llamar: () => comunicados.marcarComunicadoLeido({ comunicadoId: "x" }), esperado: fallo(coErrors.leerFallo) },
+    noAplica: { rol: PROPIOS_COMUNICADOS },
+    despues: comunicadosSinCambios,
+  },
+  [`${CO}verAdjuntoComunicado`]: {
+    clase: "empleado",
+    rechazo: noAutorizado,
+    llamar: () => comunicados.verAdjuntoComunicado({ adjuntoId: comunicadoAjeno.adjuntoId }),
+    ajeno: { llamar: () => comunicados.verAdjuntoComunicado({ adjuntoId: comunicadoAjeno.adjuntoId }), esperado: fallo(coErrors.verFallo) },
+    invalido: { llamar: () => comunicados.verAdjuntoComunicado({ adjuntoId: "x" }), esperado: fallo(coErrors.verFallo) },
+    noAplica: { rol: PROPIOS_COMUNICADOS },
+    despues: comunicadosSinCambios,
+  },
+  // /comunicados/gestion (F3-08)
+  [`${CG}prepararAdjuntosComunicado`]: {
+    clase: "admin",
+    rechazo: noAutorizado,
+    llamar: () => comunicadosAdmin.prepararAdjuntosComunicado({ comunicadoId: null, archivos: [archivoComunicado] }),
+    invalido: {
+      llamar: () => comunicadosAdmin.prepararAdjuntosComunicado({ comunicadoId: null, archivos: Array(6).fill(archivoComunicado) }),
+      esperado: fallo(cgErrors.prepararFallo),
+    },
+    noAplica: { ajeno: "writes and reads nothing: it answers with new paths, and an Admin edits every announcement by design" },
+    despues: comunicadosSinCambios,
+  },
+  [`${CG}descartarAdjuntosComunicado`]: {
+    clase: "admin",
+    rechazo: noAutorizado,
+    llamar: () => comunicadosAdmin.descartarAdjuntosComunicado({ paths: [comunicadoAjeno.path] }),
+    // A published file: the storage policy keeps it, without an error (its
+    // content is checked after every call, below).
+    ajeno: { llamar: () => comunicadosAdmin.descartarAdjuntosComunicado({ paths: [comunicadoAjeno.path] }), esperado: { ok: true } },
+    invalido: { llamar: () => comunicadosAdmin.descartarAdjuntosComunicado({ paths: [""] }), esperado: fallo(cgErrors.descartarFallo) },
+    despues: comunicadosSinCambios,
+  },
+  [`${CG}publicarComunicado`]: {
+    clase: "admin",
+    rechazo: noAutorizado,
+    llamar: () => comunicadosAdmin.publicarComunicado({ ...camposComunicado(randomUUID()), adjuntos: [] }),
+    // The id of one already published.
+    ajeno: {
+      llamar: () => comunicadosAdmin.publicarComunicado({ ...camposComunicado(comunicadoAjeno.id), adjuntos: [] }),
+      esperado: fallo(cgErrors.yaPublicado),
+    },
+    invalido: { llamar: () => comunicadosAdmin.publicarComunicado({ ...camposComunicado(randomUUID()), titulo: " ", adjuntos: [] }), esperado: tituloVacio },
+    despues: comunicadosSinCambios,
+  },
+  [`${CG}editarComunicado`]: {
+    clase: "admin",
+    rechazo: noAutorizado,
+    llamar: () => comunicadosAdmin.editarComunicado(edicionComunicado(comunicadoAjeno.id)),
+    ajeno: { llamar: () => comunicadosAdmin.editarComunicado(edicionComunicado(randomUUID())), esperado: fallo(cgErrors.noEncontrado) },
+    invalido: { llamar: () => comunicadosAdmin.editarComunicado({ ...edicionComunicado(comunicadoAjeno.id), titulo: " " }), esperado: tituloVacio },
+    despues: comunicadosSinCambios,
+  },
+  [`${CG}borrarComunicado`]: {
+    clase: "admin",
+    rechazo: noAutorizado,
+    llamar: () => comunicadosAdmin.borrarComunicado({ comunicadoId: comunicadoAjeno.id }),
+    ajeno: { llamar: () => comunicadosAdmin.borrarComunicado({ comunicadoId: randomUUID() }), esperado: fallo(cgErrors.noEncontrado) },
+    invalido: { llamar: () => comunicadosAdmin.borrarComunicado({ comunicadoId: "x" }), esperado: fallo(cgErrors.borrarFallo) },
+    despues: comunicadosSinCambios,
+  },
+
   // /aprobaciones/licencias (F3-05)
   [`${AL}aprobarLicencia`]: {
     clase: "admin",
@@ -1051,6 +1164,25 @@ describe("action boundary matrix (GAP-04)", () => {
     if (comprobante.error) throw new Error(`proof row fixture failed: ${comprobante.error.message}`);
     licenciaAjena = { id: licencia.data.id, comprobanteId: comprobante.data.id, path };
     licenciaAjenaAntes = await fotoLicencia();
+    // F3-08: an announcement with an attachment, of that same account.
+    const comunicadoId = randomUUID();
+    const comunicadoPath = `${comunicadoId}/${randomUUID()}.pdf`;
+    const adjunto = await service.storage.from("comunicados").upload(comunicadoPath, Buffer.from("%PDF-1.4 frontera"), { contentType: "application/pdf" });
+    if (adjunto.error) throw new Error(`attachment fixture failed: ${adjunto.error.message}`);
+    const comunicado = await service
+      .from("comunicados")
+      .insert({ id: comunicadoId, titulo: "Frontera", cuerpo: "Frontera", audiencia: "personas", publicado_por: licenciado.id });
+    if (comunicado.error) throw new Error(`announcement fixture failed: ${comunicado.error.message}`);
+    const destinatario = await service.from("comunicado_destinatarios").insert({ comunicado_id: comunicadoId, profile_id: licenciado.id });
+    if (destinatario.error) throw new Error(`recipient fixture failed: ${destinatario.error.message}`);
+    const filaAdjunto = await service
+      .from("comunicado_adjuntos")
+      .insert({ comunicado_id: comunicadoId, archivo_path: comunicadoPath, subido_por: licenciado.id })
+      .select("id")
+      .single();
+    if (filaAdjunto.error) throw new Error(`attachment row fixture failed: ${filaAdjunto.error.message}`);
+    comunicadoAjeno = { id: comunicadoId, adjuntoId: filaAdjunto.data.id, path: comunicadoPath, destinatario: licenciado.id };
+    comunicadoAjenoAntes = await fotoComunicado();
   }, 120_000);
 
   afterAll(async () => {
@@ -1097,11 +1229,11 @@ describe("action boundary matrix (GAP-04)", () => {
     return resultado;
   }
 
-  it("covers exactly the inventory's actions (74), each with every applicable column or a reason", () => {
+  it("covers exactly the inventory's actions (81), each with every applicable column or a reason", () => {
     const claves = inventarioAcciones()
       .map((accion) => accion.clave)
       .sort();
-    expect(claves).toHaveLength(74);
+    expect(claves).toHaveLength(81);
     expect(Object.keys(CASOS).sort()).toEqual(claves);
     for (const [clave, caso] of Object.entries(CASOS)) {
       if (caso.clase !== "empleado" && caso.clase !== "admin") continue;
@@ -1172,11 +1304,12 @@ describe("action boundary matrix (GAP-04)", () => {
   }
 
   it("the other account's leave is exactly as it was after every call (F3-04)", licenciasSinCambios);
+  it("the other account's announcement is exactly as it was after every call (F3-08)", comunicadosSinCambios);
 
   // CR-9: GET /recibos/descargar/[periodoId] ("Descargar todos"). Same
   // refused states as the Admin actions, answered as JSON with a status; a
   // refused call reads nothing and changes nothing. Not counted in the
-  // inventory (74): it is a route handler, not a Server Action.
+  // inventory (81): it is a route handler, not a Server Action.
   describe("route handlers (CR-9): GET /recibos/descargar/[periodoId]", () => {
     async function pedir(periodoId: string): Promise<{ status: number; tipo: string | null; cuerpo: unknown }> {
       const respuesta = await descargarZip.GET(new Request(`http://localhost/recibos/descargar/${periodoId}`), {

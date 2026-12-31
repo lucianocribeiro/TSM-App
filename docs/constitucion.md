@@ -45,6 +45,7 @@ This document wins over `CLAUDE.md`, skills and prompts in any conflict. Changes
 
 ## 6. Menu (Fase 1)
 - Mi Legajo (Empleado and Admin).
+- Comunicados (Empleado and Admin): the announcements addressed to each account, with its unread count; an Admin also manages all of them from there (Fase 3).
 - Legajos (Admin only).
 - Ausencias (Admin only): the monthly calendar of approved leaves (Fase 3).
 - Aprobaciones (Admin only): the approvals inbox; also reached from the pending-approvals indicator.

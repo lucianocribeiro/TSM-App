@@ -74,6 +74,29 @@ const ausenciasAdmin = [
   },
 ];
 
+// F3-08: what only an Admin has of the announcements: the copy, the modules
+// and the routes that manage them.
+const comunicadosAdmin = [
+  {
+    group: [
+      "**/copy/comunicados-admin",
+      "./comunicados-admin",
+      "**/comunicados/admin",
+      "**/comunicados/admin/**",
+      "**/gestion",
+      "**/gestion/**",
+      "**/comunicados/nuevo/**",
+      "**/comunicados/*/editar/**",
+      "**/comunicados/*/lecturas/**",
+      // Relative imports from inside src/lib/comunicados and its routes.
+      "./admin/**",
+      "./editar/**",
+      "./lecturas/**",
+    ],
+    message: "The announcements' management is Admin only: employee routes and shared modules must not import it (F3-08).",
+  },
+];
+
 // F2-04, F2-05: the receipts privileged storage client is shared by the
 // Admin's Carga de recibos and the employee's Mis Recibos server logic, and
 // only those two modules may import it; each authorizes its caller first.
@@ -147,6 +170,10 @@ const eslintConfig = defineConfig([
       "src/lib/copy/mis-recibos.ts",
       "src/lib/recibos/mis-recibos-datos.ts",
       "src/lib/recibos/dibujo.ts",
+      // F3-08: the announcements every active account gets.
+      "src/app/(app)/comunicados/**/*.{ts,tsx}",
+      "src/lib/copy/comunicados.ts",
+      "src/lib/comunicados/*.ts",
       "src/components/**/*.{ts,tsx}",
       "src/lib/copy/es-AR.ts",
       "src/lib/documentos/**/*.{ts,tsx}",
@@ -159,11 +186,16 @@ const eslintConfig = defineConfig([
       // so nothing of it reaches the route's client chunks (the bundle check
       // still runs). The general rule above still applies to it.
       "src/app/(app)/mi-legajo/DatosLaboralesPropios.tsx",
+      // F3-08: the Admin's own routes, and the "server-only" components the
+      // shared pages render only for an Admin (same terms as the one above).
+      "src/app/(app)/comunicados/{gestion,nuevo}/**",
+      "src/app/(app)/comunicados/*/{editar,lecturas}/**",
+      "src/app/(app)/comunicados/SoloAdmin.tsx",
     ],
     rules: {
       "no-restricted-imports": [
         "error",
-        { ...serviceRole, patterns: [...serviceRole.patterns, ...grupoE, ...recibosAdmin, ...ausenciasAdmin, ...pdfLibs, ...privilegiado] },
+        { ...serviceRole, patterns: [...serviceRole.patterns, ...grupoE, ...recibosAdmin, ...ausenciasAdmin, ...comunicadosAdmin, ...pdfLibs, ...privilegiado] },
       ],
     },
   },
@@ -174,7 +206,7 @@ const eslintConfig = defineConfig([
     rules: {
       "no-restricted-imports": [
         "error",
-        { ...serviceRole, patterns: [...serviceRole.patterns, ...grupoE, ...recibosAdmin, ...ausenciasAdmin, ...pdfLibs] },
+        { ...serviceRole, patterns: [...serviceRole.patterns, ...grupoE, ...recibosAdmin, ...ausenciasAdmin, ...comunicadosAdmin, ...pdfLibs] },
       ],
     },
   },

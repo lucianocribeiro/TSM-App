@@ -21,6 +21,7 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
       testMatch: /\.serial\.spec\.ts$/,
       dependencies: ["chromium"],
+      workers: 1,
     },
   ],
   // Runs against a production build. `npm run build` must run first.

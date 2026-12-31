@@ -95,7 +95,7 @@ test.describe("forced password change", () => {
     await fillCambioPassword(page, NEW_PASSWORD);
     await expect(page).toHaveURL(/\/mi-legajo$/);
     await expect(page.getByRole("heading", { level: 1, name: copy.miLegajo.title })).toBeVisible();
-    await expectNavLinks(page, [copy.nav.miLegajo, copy.nav.misRecibos, copy.nav.misLicencias]);
+    await expectNavLinks(page, [copy.nav.miLegajo, copy.nav.misRecibos, copy.nav.misLicencias, copy.nav.comunicados]);
 
     // Still reachable, now as a voluntary change with the usual navigation,
     // which asks for the current password.
@@ -103,7 +103,7 @@ test.describe("forced password change", () => {
     await expect(page).toHaveURL(/\/cambiar-password$/);
     await expect(page.getByText(copy.password.introVoluntaria)).toBeVisible();
     await expect(page.getByLabel(copy.password.actualLabel, { exact: true })).toBeVisible();
-    await expectNavLinks(page, [copy.nav.miLegajo, copy.nav.misRecibos, copy.nav.misLicencias]);
+    await expectNavLinks(page, [copy.nav.miLegajo, copy.nav.misRecibos, copy.nav.misLicencias, copy.nav.comunicados]);
 
     await page.getByRole("button", { name: copy.auth.logout }).click();
     await expect(page).toHaveURL(/\/login$/);
@@ -124,7 +124,7 @@ test.describe("voluntary password change", () => {
       await expect(page.getByText(copy.password.introVoluntaria)).toBeVisible();
       await expect(page.getByLabel(copy.password.actualLabel, { exact: true })).toBeVisible();
       await expect(page.locator('form input:not([type="hidden"])')).toHaveCount(3);
-      await expectNavLinks(page, [copy.nav.miLegajo, copy.nav.misRecibos, copy.nav.misLicencias, copy.nav.legajos, copy.nav.ausencias, copy.nav.aprobaciones, copy.nav.recibos, copy.nav.usuarios, copy.nav.configuracion]);
+      await expectNavLinks(page, [copy.nav.miLegajo, copy.nav.misRecibos, copy.nav.misLicencias, copy.nav.comunicados, copy.nav.legajos, copy.nav.ausencias, copy.nav.aprobaciones, copy.nav.recibos, copy.nav.usuarios, copy.nav.configuracion]);
 
       const html = page.locator("html");
       await expect(html).toHaveAttribute("data-theme", "light");
