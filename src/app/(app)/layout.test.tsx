@@ -12,6 +12,8 @@ const state = vi.hoisted(() => ({
   // CR-10: whether the caller is excluded from payslips (null: read failed).
   excluida: vi.fn(async (): Promise<boolean | null> => false),
   // F3-02: the caller's own notifications (null: read failed).
+  // F3-08: the caller's own unread announcements (null: read failed).
+  sinLeer: vi.fn<(yo: string) => Promise<number | null>>(async () => 5),
   notificaciones: vi.fn(async (yo: string): Promise<{ items: unknown[]; noLeidas: number; yo: string } | null> => ({ items: [], noLeidas: 4, yo })),
 }));
 
@@ -31,6 +33,7 @@ vi.mock("@/lib/aprobaciones/bandeja-datos", () => ({ contarPendientes: () => sta
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/recibos/mis-recibos-datos", () => ({ contarMisPendientes: () => state.contarMisPendientes() }));
 vi.mock("@/lib/notificaciones/datos", () => ({ cargarNotificaciones: (_client: unknown, yo: string) => state.notificaciones(yo) }));
+vi.mock("@/lib/comunicados/datos", () => ({ contarSinLeer: (_client: unknown, yo: string) => state.sinLeer(yo) }));
 vi.mock("@/lib/recibos/exclusiones", () => ({ cuentaExcluida: () => state.excluida() }));
 
 const { default: AppLayout } = await import("./layout");
@@ -231,5 +234,40 @@ describe("Mis Recibos counter", () => {
     state.pathname = "/cambiar-password";
     await render();
     expect(state.contarMisPendientes).not.toHaveBeenCalled();
+  });
+});
+
+// F3-08: the Comunicados counter.
+describe("Comunicados counter", () => {
+  const activa = { estadoCuenta: "activa" as const, debeCambiarPassword: false };
+  const contadorDe = async () => {
+    const { navItems } = ((await render()) as { props: { navItems: { href: string; badge?: string }[] } }).props;
+    const item = navItems.find(({ href }) => href === "/comunicados");
+    return item && (item.badge ?? null);
+  };
+
+  beforeEach(() => state.sinLeer.mockClear());
+
+  it("shows an active Empleado and an active Admin their own unread count", async () => {
+    for (const rol of ["empleado", "admin"] as const) {
+      state.user = user(activa, rol);
+      expect(await contadorDe(), rol).toBe("5");
+    }
+    expect(state.sinLeer.mock.calls).toEqual([["user-1"], ["user-1"]]);
+  });
+
+  it("a failed read, returned or thrown, leaves the item without a count", async () => {
+    state.user = user(activa);
+    state.sinLeer.mockImplementationOnce(async () => null);
+    expect(await contadorDe()).toBeNull();
+    state.sinLeer.mockImplementationOnce(async () => Promise.reject(new Error("network")));
+    expect(await contadorDe()).toBeNull();
+  });
+
+  it("is not read during the forced password change", async () => {
+    state.user = user({ estadoCuenta: "activa", debeCambiarPassword: true });
+    state.pathname = "/cambiar-password";
+    expect(await contadorDe()).toBeUndefined();
+    expect(state.sinLeer).not.toHaveBeenCalled();
   });
 });

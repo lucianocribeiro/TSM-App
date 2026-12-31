@@ -15,8 +15,8 @@ export type NavItem = {
 
 // What the menu shows beside items (F2-05: the caller's own unsigned
 // receipts). CR-10: misRecibos false hides Mis Recibos (an account excluded
-// from payslips).
-export type NavContadores = { misRecibosPendientes?: number; misRecibos?: boolean };
+// from payslips). F3-08: the caller's own unread announcements.
+export type NavContadores = { misRecibosPendientes?: number; misRecibos?: boolean; comunicadosSinLeer?: number };
 
 const entries: Array<{ href: string; label: string; roles: AppRole[] }> = [
   { href: "/mi-legajo", label: copy.nav.miLegajo, roles: ["empleado", "admin"] },
@@ -24,6 +24,8 @@ const entries: Array<{ href: string; label: string; roles: AppRole[] }> = [
   { href: "/mis-recibos", label: copy.nav.misRecibos, roles: ["empleado", "admin"] },
   // F3-04: every active account asks for its own leaves.
   { href: "/mis-licencias", label: copy.nav.misLicencias, roles: ["empleado", "admin"] },
+  // F3-08: every active account gets announcements.
+  { href: "/comunicados", label: copy.nav.comunicados, roles: ["empleado", "admin"] },
   { href: "/legajos", label: copy.nav.legajos, roles: ["admin"] },
   // F3-06: the calendar of approved leaves.
   { href: "/ausencias", label: copy.nav.ausencias, roles: ["admin"] },
@@ -48,6 +50,11 @@ export function getNavItems(role: AppRole, contadores: NavContadores = {}): NavI
           label: entry.label,
           n: String(pendientes),
         });
+      }
+      const sinLeer = entry.href === "/comunicados" ? (contadores.comunicadosSinLeer ?? 0) : 0;
+      if (sinLeer > 0) {
+        item.badge = String(sinLeer);
+        item.ariaLabel = formatCopy(copy.nav.comunicadosSinLeer, { label: entry.label, n: String(sinLeer) });
       }
       return item;
     });

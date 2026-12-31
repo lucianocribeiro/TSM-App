@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { copy } from "../src/lib/copy/es-AR";
 import { copyAusencias } from "../src/lib/copy/ausencias";
+import { copyComunicadosAdmin } from "../src/lib/copy/comunicados-admin";
 import { copyLicencias } from "../src/lib/copy/licencias";
 import { copyLicenciasAdmin } from "../src/lib/copy/licencias-admin";
 import { copyMisRecibos } from "../src/lib/copy/mis-recibos";
@@ -23,7 +24,7 @@ import {
   reciboEnPeriodo,
   reciboPublicado,
 } from "./recibos-datos";
-import { createE2EUser, fillLaboral, fillLegajo, itemIdE2E, localServiceClient } from "./service";
+import { createE2EUser, fillLaboral, fillLegajo, itemIdE2E, localServiceClient, seedAdminClient } from "./service";
 
 // F1-11B, GAP-08 (partial): the main screens in light and dark, at desktop
 // (1280px) and mobile (390px) widths. Screenshots go to VISUAL_DIR, uploaded
@@ -50,7 +51,16 @@ const FONDO: Record<Theme, { token: string; body: string }> = {
 const cuentas = registro();
 // CR-5: the Área and Puesto created for the Sucursal por defecto screen.
 const MARCA = `Visual CR5 ${randomUUID().slice(0, 8)}`;
+// F3-08: the announcements of these screens, deleted at the end.
+const comunicados: string[] = [];
 test.afterAll(async () => {
+  if (comunicados.length > 0) {
+    const admin = await seedAdminClient();
+    for (const id of comunicados) {
+      const { data: paths } = await admin.rpc("comunicado_borrar", { p_id: id });
+      if (paths?.length) await localServiceClient().storage.from("comunicados").remove(paths);
+    }
+  }
   await cuentas.limpiar();
   const service = localServiceClient();
   await service.from("catalogo_items").delete().like("nombre", `${MARCA}%`).eq("lista", "puesto");
@@ -375,6 +385,54 @@ async function abrirAusencias(page: Page, etiqueta: string) {
   await loginAs(page, await adminNuevo(`visual-${etiqueta}-admin`, cuentas.add));
   await page.goto(`/ausencias?mes=${fecha(1).slice(0, 7)}`);
 }
+
+// F3-08: announcements for chosen people, so no other test's account gets
+// them. dia: of December 2026; editado: published again that day.
+const TEXTO_COMUNICADO = [
+  "Desde el lunes 4 de enero cambiamos el horario de atención al público en todas las sucursales.",
+  "De lunes a viernes abrimos de 8 a 16. Los sábados, de 8 a 12.",
+  "En los adjuntos está el detalle por sucursal y el cronograma de guardias.\nSi tenés dudas, hablá con tu responsable.",
+].join("\n\n");
+type ComunicadoVisual = { titulo: string; dia: number; personas: string[]; editado?: number; adjuntos?: number; leyeron?: string[] };
+async function comunicadoVisual(adminId: string, { titulo, dia, personas, editado, adjuntos = 0, leyeron = [] }: ComunicadoVisual): Promise<string> {
+  const service = localServiceClient();
+  const id = randomUUID();
+  const fecha = (d: number) => new Date(Date.UTC(2026, 11, d, 13, 5)).toISOString();
+  const version = editado ? 2 : 1;
+  const { error } = await service.from("comunicados").insert({
+    id,
+    titulo,
+    cuerpo: TEXTO_COMUNICADO,
+    audiencia: "personas",
+    publicado_por: adminId,
+    publicado_en: fecha(dia),
+    ...(editado ? { version, editado_por: adminId, editado_en: fecha(editado) } : {}),
+  });
+  expect(error).toBeNull();
+  comunicados.push(id);
+  expect((await service.from("comunicado_destinatarios").insert(personas.map((profile_id) => ({ comunicado_id: id, profile_id })))).error).toBeNull();
+  for (let i = 0; i < adjuntos; i++) {
+    const archivo_path = `${id}/${randomUUID()}.pdf`;
+    const subida = await service.storage.from("comunicados").upload(archivo_path, Buffer.from("%PDF-1.4 visual"), { contentType: "application/pdf" });
+    expect(subida.error).toBeNull();
+    expect((await service.from("comunicado_adjuntos").insert({ comunicado_id: id, archivo_path, subido_por: adminId })).error).toBeNull();
+  }
+  if (leyeron.length > 0) {
+    const lecturas = leyeron.map((profile_id, i) => ({ comunicado_id: id, profile_id, version, leido_en: fecha((editado ?? dia) + i + 1) }));
+    expect((await service.from("comunicado_lecturas").insert(lecturas)).error).toBeNull();
+  }
+  return id;
+}
+async function personasVisuales(label: string, nombres: string[]) {
+  const personas = [];
+  for (const nombre of nombres) {
+    const persona = await empleadoCompleto(label, cuentas.add);
+    await fillLegajo(persona.id, { nombres: nombre });
+    personas.push({ ...persona, nombre: `${nombre} ${persona.apellido}` });
+  }
+  return personas;
+}
+let paraElegir: Awaited<ReturnType<typeof personasVisuales>> = [];
 
 const abrirMotivo = async (page: Page) => {
   await page.getByRole("button", { name: copyLicenciasAdmin.detalle.rechazar, exact: true }).click();
@@ -918,6 +976,68 @@ const PANTALLAS: Pantalla[] = [
       await page.goto("/ausencias?mes=2099-07");
     },
     lista: (page) => page.getByTestId("ausencias-vacio"),
+  },
+  // F3-08. The management page, which lists every announcement, is captured in
+  // comunicados.serial.spec.ts.
+  {
+    nombre: "comunicados",
+    abrir: async (page) => {
+      const admin = await adminNuevo("visual-comunicados-admin", cuentas.add);
+      const user = await empleadoCompleto("visual-comunicados", cuentas.add);
+      const { id } = user;
+      await comunicadoVisual(admin.id, { titulo: "Nuevo horario de atención en verano", dia: 28, personas: [id], adjuntos: 2 });
+      await comunicadoVisual(admin.id, { titulo: "Inventario general del depósito: turnos y responsables de cada sector", dia: 21, editado: 23, personas: [id] });
+      await comunicadoVisual(admin.id, { titulo: "Corte de luz programado", dia: 15, personas: [id], leyeron: [id] });
+      await comunicadoVisual(admin.id, { titulo: "Capacitación en seguridad", dia: 10, personas: [id], adjuntos: 1, leyeron: [id] });
+      await loginAs(page, user);
+      await page.goto("/comunicados");
+    },
+    lista: (page) => page.getByTestId("comunicado").nth(3),
+  },
+  {
+    nombre: "comunicado-detalle",
+    abrir: async (page) => {
+      const admin = await adminNuevo("visual-comunicado-admin", cuentas.add);
+      const user = await empleadoCompleto("visual-comunicado", cuentas.add);
+      const id = await comunicadoVisual(admin.id, { titulo: "Nuevo horario de atención en verano", dia: 28, editado: 29, personas: [user.id], adjuntos: 2 });
+      await loginAs(page, user);
+      await page.goto(`/comunicados/${id}`);
+    },
+    lista: (page) => page.getByTestId("adjunto").nth(1),
+  },
+  {
+    nombre: "comunicado-nuevo",
+    abrir: async (page) => {
+      paraElegir = await personasVisuales("visual-elegir", ["Ana", "Bruno"]);
+      await loginAs(page, await adminNuevo("visual-nuevo-admin", cuentas.add));
+      await page.goto("/comunicados/nuevo");
+    },
+    trasCargar: async (page) => {
+      const f = copyComunicadosAdmin.formulario;
+      await page.getByLabel(f.titulo, { exact: true }).fill("Nuevo horario de atención en verano");
+      await page.getByLabel(f.cuerpo, { exact: true }).fill(TEXTO_COMUNICADO);
+      await page.getByLabel(f.audiencia, { exact: true }).selectOption("personas");
+      for (const { apellido, nombre } of paraElegir) {
+        await page.getByLabel(f.buscar, { exact: true }).fill(apellido);
+        await page.getByRole("button", { name: formatCopy(f.agregarLabel, { nombre }), exact: true }).click();
+      }
+      await expect(page.getByTestId("persona-elegida")).toHaveCount(2);
+      await page.getByLabel(f.adjuntosLabel).setInputFiles([
+        { name: "horarios-por-sucursal-verano-2027.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 visual") },
+      ]);
+    },
+    lista: (page) => page.getByTestId("archivo-elegido"),
+  },
+  {
+    nombre: "comunicado-lecturas",
+    abrir: async (page) => {
+      const admin = await adminNuevo("visual-lecturas-admin", cuentas.add);
+      const ids = (await personasVisuales("visual-lecturas", ["Ana", "Bruno", "Carla", "Diego", "Elena"])).map((persona) => persona.id);
+      const id = await comunicadoVisual(admin.id, { titulo: "Nuevo horario de atención en verano", dia: 26, personas: ids, leyeron: ids.slice(0, 3) });
+      await loginAs(page, admin);
+      await page.goto(`/comunicados/${id}/lecturas`);
+    },
+    lista: (page) => page.getByTestId("faltan"),
   },
 ];
 

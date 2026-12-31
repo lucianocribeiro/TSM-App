@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { contarPendientes } from "@/lib/aprobaciones/bandeja-datos";
 import { decideAccountGate, PATHNAME_HEADER, SALIR_PATH } from "@/lib/auth/gate";
 import { getSessionUser } from "@/lib/auth/session";
+import { contarSinLeer } from "@/lib/comunicados/datos";
 import { copy } from "@/lib/copy/es-AR";
 import { MENU_COOKIE, parseEstadoMenu } from "@/lib/nav/menu";
 import { getNavItems } from "@/lib/nav/nav";
@@ -61,8 +62,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     if ((await cuentaExcluida(supabase, yo)) === true) return { excluida: true, misRecibosPendientes: 0 };
     return { excluida: false, misRecibosPendientes: await contarMisPendientes(supabase) };
   }
-  // The three reads do not depend on each other and run together.
-  const [pendientes, { excluida, misRecibosPendientes }, notificaciones] = await Promise.all([
+  // The four reads do not depend on each other and run together.
+  const [pendientes, { excluida, misRecibosPendientes }, notificaciones, comunicadosSinLeer] = await Promise.all([
     // The approvals count of the bell, for an Admin. pendientes_admin()
     // refuses anyone else, so the count never reaches them.
     activaSinCambio && user.role === "admin" ? contarPendientes(user.id).then((total) => total ?? 0) : null,
@@ -70,12 +71,15 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     // The bell (F3-02): the caller's own notifications. A failed read, thrown
     // or not, leaves the bell without them and never stops the page.
     activaSinCambio ? cargarNotificaciones(supabase, user.id).catch(() => null) : null,
+    // The Comunicados counter (F3-08): the caller's own. A failed read leaves
+    // the item without it.
+    activaSinCambio ? contarSinLeer(supabase, user.id).catch(() => null) : null,
   ]);
 
   return (
     <AppShell
       // No navigation until the temporary password is changed.
-      navItems={cuenta.debeCambiarPassword ? [] : getNavItems(user.role, { misRecibosPendientes, misRecibos: !excluida })}
+      navItems={cuenta.debeCambiarPassword ? [] : getNavItems(user.role, { misRecibosPendientes, misRecibos: !excluida, comunicadosSinLeer: comunicadosSinLeer ?? 0 })}
       showCambiarPassword={!cuenta.debeCambiarPassword}
       userEmail={user.email}
       roleLabel={copy.auth.roles[user.role]}

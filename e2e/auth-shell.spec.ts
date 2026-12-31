@@ -76,7 +76,7 @@ test.describe("session and menu", () => {
       page.getByRole("heading", { level: 1, name: copy.miLegajo.title }),
     ).toBeVisible();
 
-    await expectNavLinks(page, [copy.nav.miLegajo, copy.nav.misRecibos, copy.nav.misLicencias]);
+    await expectNavLinks(page, [copy.nav.miLegajo, copy.nav.misRecibos, copy.nav.misLicencias, copy.nav.comunicados]);
     const links = mainNav(page).getByRole("link");
     await expect(links.first()).toHaveAttribute("aria-current", "page");
     await expect(page.getByText(copy.auth.roles.empleado, { exact: true })).toBeVisible();
@@ -89,19 +89,20 @@ test.describe("session and menu", () => {
     await page.screenshot({ path: `${SCREENSHOT_DIR}/shell-empleado-dark.png`, fullPage: true });
   });
 
-  test("admin sees Mi Legajo, Mis Recibos, Licencias, Legajos, Ausencias, Aprobaciones, Recibos, Usuarios and Configuración", async ({ page }) => {
+  test("admin sees Mi Legajo, Mis Recibos, Licencias, Comunicados, Legajos, Ausencias, Aprobaciones, Recibos, Usuarios and Configuración", async ({ page }) => {
     await loginAs(page, ADMIN);
 
-    await expectNavLinks(page, [copy.nav.miLegajo, copy.nav.misRecibos, copy.nav.misLicencias, copy.nav.legajos, copy.nav.ausencias, copy.nav.aprobaciones, copy.nav.recibos, copy.nav.usuarios, copy.nav.configuracion]);
+    await expectNavLinks(page, [copy.nav.miLegajo, copy.nav.misRecibos, copy.nav.misLicencias, copy.nav.comunicados, copy.nav.legajos, copy.nav.ausencias, copy.nav.aprobaciones, copy.nav.recibos, copy.nav.usuarios, copy.nav.configuracion]);
     const links = mainNav(page).getByRole("link");
     await expect(page.getByText(copy.auth.roles.admin, { exact: true })).toBeVisible();
     await page.screenshot({ path: `${SCREENSHOT_DIR}/shell-admin-light.png`, fullPage: true });
 
-    // Mis Recibos (CR-8) and Licencias (F3-04) come before Legajos, the fourth.
-    await links.nth(3).click();
+    // Mis Recibos (CR-8), Licencias (F3-04) and Comunicados (F3-08) come before
+    // Legajos, the fifth.
+    await links.nth(4).click();
     await expect(page).toHaveURL(/\/legajos$/);
     await expect(page.getByRole("heading", { level: 1, name: copy.legajos.title })).toBeVisible();
-    await expect(links.nth(3)).toHaveAttribute("aria-current", "page");
+    await expect(links.nth(4)).toHaveAttribute("aria-current", "page");
 
     await setThemeCookie(page, "dark");
     await page.reload();
@@ -117,7 +118,7 @@ test.describe("session and menu", () => {
     await expect(nav).toBeHidden();
     await page.getByRole("button", { name: copy.common.openMenu }).click();
     await expect(nav).toBeVisible();
-    await expect(nav.getByRole("link")).toHaveCount(9);
+    await expect(nav.getByRole("link")).toHaveCount(10);
     await page.screenshot({ path: `${SCREENSHOT_DIR}/shell-admin-mobile-menu.png` });
 
     await setThemeCookie(page, "dark");

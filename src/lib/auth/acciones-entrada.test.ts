@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { copy } from "@/lib/copy/es-AR";
+import { copyComunicados } from "@/lib/copy/comunicados";
+import { copyComunicadosAdmin } from "@/lib/copy/comunicados-admin";
 import { copyLicencias } from "@/lib/copy/licencias";
 import { copyLicenciasAdmin } from "@/lib/copy/licencias-admin";
 import { copyMisRecibos } from "@/lib/copy/mis-recibos";
@@ -106,6 +108,8 @@ const recibos = await import("@/app/(app)/recibos/actions");
 const estadoFirmas = await import("@/app/(app)/recibos/estado/actions");
 const misRecibos = await import("@/app/(app)/mis-recibos/actions");
 const misLicencias = await import("@/app/(app)/mis-licencias/actions");
+const comunicados = await import("@/app/(app)/comunicados/actions");
+const comunicadosAdmin = await import("@/app/(app)/comunicados/gestion/actions");
 const inclusion = await import("@/app/(app)/configuracion/recibos/actions");
 const licenciasAdmin = await import("@/app/(app)/aprobaciones/licencias/actions");
 const notificaciones = await import("@/lib/notificaciones/actions");
@@ -194,6 +198,12 @@ const pathDe = (profileId: string) => `${profileId}/dni_frente/${FILE_ID}.pdf`;
 const reciboPath = `${EMPLEADO}/${ID}/${FILE_ID}.pdf`;
 const ML = "app/(app)/mis-licencias/actions.ts#";
 const AL = "app/(app)/aprobaciones/licencias/actions.ts#";
+const CO = "app/(app)/comunicados/actions.ts#";
+const CG = "app/(app)/comunicados/gestion/actions.ts#";
+const camposComunicado = { id: ID, titulo: "Aviso", cuerpo: "Texto", audiencia: "todas", area: "", sucursal: "", personas: [] };
+const publicacion = { ...camposComunicado, adjuntos: [] };
+const edicion = { ...camposComunicado, adjuntosNuevos: [], adjuntosQuitar: [] };
+const archivoComunicado = { fileName: "a.pdf", mimeType: "application/pdf", sizeBytes: 120 };
 const conMotivo = { licenciaId: ID, motivo: "Falta el certificado" };
 const pedido = { tipo: "salud", desde: "2027-01-04", hasta: "2027-01-05", nota: "" };
 const subidaLicencia = { licenciaId: ID, fileName: "a.pdf", mimeType: "application/pdf", sizeBytes: 120 };
@@ -460,6 +470,22 @@ const CASOS: Caso[] = [
   caso(`${ML}cancelarLicencia`, "empleado", misLicencias.cancelarLicencia, { licenciaId: ID }, [...raiz({ licenciaId: ID }), { licenciaId: ID, motivo: "x" }], copyLicencias.errors.cancelarFallo),
   caso(`${ML}verComprobanteLicencia`, "empleado", misLicencias.verComprobanteLicencia, { comprobanteId: ID }, [...raiz({ comprobanteId: ID }), { comprobanteId: ID, path: licenciaPath }], copyLicencias.errors.verFallo),
 
+  // Comunicados (F3-08)
+  caso(`${CO}marcarComunicadoLeido`, "empleado", comunicados.marcarComunicadoLeido, { comunicadoId: ID }, [...raiz({ comunicadoId: ID }), { comunicadoId: ID, version: 1 }], copyComunicados.errors.leerFallo),
+  caso(`${CO}verAdjuntoComunicado`, "empleado", comunicados.verAdjuntoComunicado, { adjuntoId: ID }, [...raiz({ adjuntoId: ID }), { adjuntoId: ID, path: `${ID}/${FILE_ID}.pdf` }], copyComunicados.errors.verFallo),
+  caso(
+    `${CG}prepararAdjuntosComunicado`,
+    "admin",
+    comunicadosAdmin.prepararAdjuntosComunicado,
+    { comunicadoId: null, archivos: [archivoComunicado] },
+    [...raiz({ comunicadoId: null, archivos: [archivoComunicado] }), { comunicadoId: null, archivos: [{ ...archivoComunicado, path: "x" }] }],
+    copyComunicadosAdmin.errors.prepararFallo,
+  ),
+  caso(`${CG}descartarAdjuntosComunicado`, "admin", comunicadosAdmin.descartarAdjuntosComunicado, { paths: [`${ID}/${FILE_ID}.pdf`] }, raiz({ paths: [`${ID}/${FILE_ID}.pdf`] }), copyComunicadosAdmin.errors.descartarFallo),
+  caso(`${CG}publicarComunicado`, "admin", comunicadosAdmin.publicarComunicado, publicacion, [...raiz(publicacion), { ...publicacion, publicado_por: ID }, { ...publicacion, adjuntosQuitar: [] }], copyComunicadosAdmin.errors.publicarFallo),
+  caso(`${CG}editarComunicado`, "admin", comunicadosAdmin.editarComunicado, edicion, [...raiz(edicion), { ...edicion, version: 9 }, { ...edicion, adjuntos: [] }], copyComunicadosAdmin.errors.editarFallo),
+  caso(`${CG}borrarComunicado`, "admin", comunicadosAdmin.borrarComunicado, { comunicadoId: ID }, [...raiz({ comunicadoId: ID }), { comunicadoId: ID, titulo: "x" }], copyComunicadosAdmin.errors.borrarFallo),
+
   // The bell (F3-02)
   // Aprobaciones: leaves (F3-05)
   caso(`${AL}aprobarLicencia`, "admin", licenciasAdmin.aprobarLicencia, { licenciaId: ID }, [...raiz({ licenciaId: ID }), { licenciaId: ID, estado: "aprobada" }], copyLicenciasAdmin.errors.aprobarFallo),
@@ -530,7 +556,7 @@ describe("strict inputs", () => {
     const claves = [...CASOS.map((c) => c.clave), ...EXENTAS].sort();
     expect(new Set(claves).size).toBe(claves.length);
     expect(claves).toEqual(inventario);
-    expect(inventario).toHaveLength(74);
+    expect(inventario).toHaveLength(81);
   });
 
   describe.each(CASOS.map((c) => [c.clave, c] as const))("%s", (_clave, c) => {
@@ -546,6 +572,11 @@ describe("strict inputs", () => {
     it("reaches I/O with the same input without the extra key", async () => {
       mocks.rol = c.rol;
       await c.llamar(c.valido).catch(() => undefined);
+      // Preparing an announcement's files only gives an id and paths.
+      if (c.clave === `${CG}prepararAdjuntosComunicado`) {
+        await expect(c.llamar(c.valido)).resolves.toMatchObject({ ok: true, data: { paths: [expect.any(String)] } });
+        return;
+      }
       // The two no-input actions have no I/O of their own beyond the guard
       // (mantenerSesion) or read through the inbox module (the bell).
       if (c.clave.endsWith("#mantenerSesion")) {
