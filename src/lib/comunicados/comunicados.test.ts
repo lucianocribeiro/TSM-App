@@ -191,7 +191,7 @@ describe("comunicadoError", () => {
   it("has a message of its own for every hint of the announcement functions", () => {
     const sql = readFileSync("supabase/migrations/20261230190000_comunicados_esquema.sql", "utf8");
 
-    
+
     const nuevos = ["titulo_requerido", "cuerpo_requerido", "audiencia_invalida", "destinatarios_requeridos", "destinatario_invalido", "limite_adjuntos", "archivo_inexistente", "comunicado_no_encontrado"];
     for (const hint of nuevos) {
       expect(sql, hint).toContain(`hint = '${hint}'`);
