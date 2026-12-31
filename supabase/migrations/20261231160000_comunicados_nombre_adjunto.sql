@@ -59,8 +59,9 @@ drop function public.comunicado_publicar(uuid, text, text, public.comunicado_aud
 drop function public.comunicado_editar(uuid, text, text, public.comunicado_audiencia, uuid, uuid, uuid[], text[], uuid[]);
 drop function interno.comunicado_agregar_adjuntos(uuid, text[]);
 
--- The attachments: at most 5 in total, each with a valid name, in the
--- announcement's folder and already stored. Each file's row stays locked
+-- The attachments: each exactly {"ruta": <text>, "nombre": <text>}, at most 5
+-- in total, each with a valid name, in the announcement's folder and already
+-- stored. Each file's row stays locked
 -- until the end, so it cannot be deleted meanwhile; always by path. A path
 -- given twice is one attachment.
 create function interno.comunicado_agregar_adjuntos(p_id uuid, p_adjuntos jsonb)
@@ -79,8 +80,31 @@ begin
       using errcode = '22023', hint = 'archivo_inexistente';
   end if;
 
+  -- The shape of every item, before anything reads it: ->> would turn a
+  -- number into text and overlook any other key. An item with no usable path
+  -- (or with more than a path and a name) is not a file; one that only lacks
+  -- a text name has an invalid name.
+  if exists (
+    select 1 from pg_catalog.jsonb_array_elements(p_adjuntos) as x (item)
+    where case
+      when pg_catalog.jsonb_typeof(x.item) <> 'object' then true
+      else x.item - 'ruta' - 'nombre' <> '{}'::jsonb
+        or pg_catalog.jsonb_typeof(x.item -> 'ruta') is distinct from 'string'
+    end
+  ) then
+    raise exception 'An attachment is not a path and a name'
+      using errcode = '22023', hint = 'archivo_inexistente';
+  end if;
+  if exists (
+    select 1 from pg_catalog.jsonb_array_elements(p_adjuntos) as x (item)
+    where pg_catalog.jsonb_typeof(x.item -> 'nombre') is distinct from 'string'
+  ) then
+    raise exception 'The name of an attachment is not text'
+      using errcode = '22023', hint = 'nombre_adjunto_invalido';
+  end if;
+
   if (select pg_catalog.count(*) from public.comunicado_adjuntos as a where a.comunicado_id = p_id)
-    + (select pg_catalog.count(distinct coalesce(x.item ->> 'ruta', '')) from pg_catalog.jsonb_array_elements(p_adjuntos) as x (item)) > 5
+    + (select pg_catalog.count(distinct x.item ->> 'ruta') from pg_catalog.jsonb_array_elements(p_adjuntos) as x (item)) > 5
   then
     raise exception 'An announcement takes up to 5 attachments'
       using errcode = '55000', hint = 'limite_adjuntos';

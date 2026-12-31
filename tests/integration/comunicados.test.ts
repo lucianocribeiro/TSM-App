@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { copy } from "@/lib/copy/es-AR";
-import type { Database } from "@/lib/supabase/database.types";
+import type { Database, Json } from "@/lib/supabase/database.types";
 import { crearDesactivado, fakePdf, legajoIdDe, type ActorCapturado } from "./actores";
 import { anonClient, createTestUser, deleteTestUsers, serviceClient, type TestUser, type TypedClient } from "./helpers";
 import { escribirLaboral, itemId, laboralCompleto } from "./laborales";
@@ -102,6 +102,25 @@ async function filas<T>(consulta: PromiseLike<{ data: T[] | null; error: { messa
   if (error) throw new Error(error.message);
   return data ?? [];
 }
+
+// AUD-CR12-01: every shape that is not exactly {"ruta": text, "nombre": text},
+// built on a path that is stored, so only the shape is wrong.
+const formasInvalidas = (ruta: string): [string, Json, object][] => [
+  ["an item that is text", "x", ARCHIVO],
+  ["an item that is a number", 7, ARCHIVO],
+  ["an item that is null", null, ARCHIVO],
+  ["an item that is a list", [ruta, "a.pdf"], ARCHIVO],
+  ["an empty item", {}, ARCHIVO],
+  ["one more key", { ruta, nombre: "a.pdf", extra: "x" }, ARCHIVO],
+  ["no ruta", { nombre: "a.pdf" }, ARCHIVO],
+  ["a numeric ruta", { ruta: 7, nombre: "a.pdf" }, ARCHIVO],
+  ["a null ruta", { ruta: null, nombre: "a.pdf" }, ARCHIVO],
+  ["no nombre", { ruta }, NOMBRE],
+  ["a numeric nombre", { ruta, nombre: 2027 }, NOMBRE],
+  ["a boolean nombre", { ruta, nombre: true }, NOMBRE],
+  ["a null nombre", { ruta, nombre: null }, NOMBRE],
+  ["an object as nombre", { ruta, nombre: { a: "a.pdf" } }, NOMBRE],
+];
 
 // Everything of an announcement, read with the service role.
 const foto = async (id: string) => ({
@@ -286,6 +305,21 @@ describe("comunicado_publicar", () => {
     }
   });
 
+  it("an attachment is exactly a path and a name, both text; anything else leaves nothing (AUD-CR12-01)", async () => {
+    const id = randomUUID();
+    const [bueno, otro] = await archivos(id, 2);
+    for (const [forma, item, esperado] of formasInvalidas(bueno)) {
+      // Alone, and after a valid one: no part of the list is taken.
+      for (const lista of [[item], [{ ruta: otro, nombre: "a.pdf" }, item]]) {
+        expect((await publicar(admin, { p_id: id, p_adjuntos: lista })).error, forma).toMatchObject(esperado);
+        expect(await foto(id), forma).toEqual(VACIO);
+      }
+    }
+    await publicado({ p_id: id, p_adjuntos: conNombre([bueno, otro]) });
+    expect((await foto(id)).adjuntos).toHaveLength(2);
+    expect((await foto(await publicado({ p_adjuntos: [] }))).adjuntos).toEqual([]);
+  });
+
   it("the limits themselves are taken: 150, 10,000 and 5 files; an id is used once", async () => {
     const id = randomUUID();
     const args = { p_id: id, p_titulo: "x".repeat(150), p_cuerpo: "x".repeat(10_000), p_adjuntos: conNombre(await archivos(id, 5)) };
@@ -327,6 +361,21 @@ describe("comunicado_editar", () => {
     expect(error).toBeNull();
     expect(data).toEqual([primero.archivo_path]);
     expect((await foto(id)).adjuntos.map((a) => a.archivo_path)).toEqual([...paths.filter((p) => p !== primero.archivo_path), nuevo].sort());
+  });
+
+  it("takes only a path and a name, both text; anything else changes nothing (AUD-CR12-01)", async () => {
+    const id = randomUUID();
+    const [uno, dos] = await archivos(id, 2);
+    await publicado({ p_id: id, p_adjuntos: conNombre([uno]) });
+    const antes = await foto(id);
+    for (const [forma, item, esperado] of formasInvalidas(dos)) {
+      expect((await editar(admin, id, { p_adjuntos_nuevos: [item] })).error, forma).toMatchObject(esperado);
+      expect(await foto(id), forma).toEqual(antes);
+    }
+    expect((await editar(admin, id, { p_adjuntos_nuevos: [] })).error).toBeNull();
+    expect((await foto(id)).adjuntos).toEqual(antes.adjuntos);
+    expect((await editar(admin, id, { p_adjuntos_nuevos: conNombre([dos]) })).error).toBeNull();
+    expect((await foto(id)).adjuntos).toHaveLength(2);
   });
 
   it("each attachment keeps its name (CR-12); a bad one refuses the edit and changes nothing", async () => {
