@@ -97,6 +97,14 @@ const comunicadosAdmin = [
   },
 ];
 
+// F3-09: the Admin's side of the leaves (F3-05), its copy and its modules.
+const licenciasAdmin = [
+  {
+    group: ["**/copy/licencias-admin", "./licencias-admin", "**/licencias/admin", "**/licencias/admin/**"],
+    message: "The Admin's side of the leaves is Admin only: employee routes and shared modules must not import it (F3-05, F3-09).",
+  },
+];
+
 // F2-04, F2-05: the receipts privileged storage client is shared by the
 // Admin's Carga de recibos and the employee's Mis Recibos server logic, and
 // only those two modules may import it; each authorizes its caller first.
@@ -174,6 +182,16 @@ const eslintConfig = defineConfig([
       "src/app/(app)/comunicados/**/*.{ts,tsx}",
       "src/lib/copy/comunicados.ts",
       "src/lib/comunicados/*.ts",
+      // F3-09: the rest of what an Empleado reaches: Mis licencias, the bell's
+      // notifications, and the session screens.
+      "src/app/(app)/mis-licencias/**/*.{ts,tsx}",
+      "src/lib/copy/licencias.ts",
+      "src/lib/licencias/*.ts",
+      "src/lib/notificaciones/**/*.{ts,tsx}",
+      "src/lib/copy/notificaciones.ts",
+      "src/app/(app)/cambiar-password/**/*.{ts,tsx}",
+      "src/app/login/**/*.{ts,tsx}",
+      "src/app/auth/**/*.{ts,tsx}",
       "src/components/**/*.{ts,tsx}",
       "src/lib/copy/es-AR.ts",
       "src/lib/documentos/**/*.{ts,tsx}",
@@ -195,7 +213,7 @@ const eslintConfig = defineConfig([
     rules: {
       "no-restricted-imports": [
         "error",
-        { ...serviceRole, patterns: [...serviceRole.patterns, ...grupoE, ...recibosAdmin, ...ausenciasAdmin, ...comunicadosAdmin, ...pdfLibs, ...privilegiado] },
+        { ...serviceRole, patterns: [...serviceRole.patterns, ...grupoE, ...recibosAdmin, ...ausenciasAdmin, ...comunicadosAdmin, ...licenciasAdmin, ...pdfLibs, ...privilegiado] },
       ],
     },
   },
@@ -206,7 +224,7 @@ const eslintConfig = defineConfig([
     rules: {
       "no-restricted-imports": [
         "error",
-        { ...serviceRole, patterns: [...serviceRole.patterns, ...grupoE, ...recibosAdmin, ...ausenciasAdmin, ...comunicadosAdmin, ...pdfLibs] },
+        { ...serviceRole, patterns: [...serviceRole.patterns, ...grupoE, ...recibosAdmin, ...ausenciasAdmin, ...comunicadosAdmin, ...licenciasAdmin, ...pdfLibs] },
       ],
     },
   },

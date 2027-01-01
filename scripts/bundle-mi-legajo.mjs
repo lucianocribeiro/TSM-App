@@ -43,6 +43,10 @@
 // ones above and Comunicados, list and detail) may carry them. As a control,
 // the form's texts must be in the chunks of the pages that publish and edit,
 // and all of them in a server chunk.
+//
+// F3-09 closes the gaps of the checks above: every route an Empleado reaches
+// (the login and the password change included) against every Admin text. The
+// controls are the ones above.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -109,6 +113,17 @@ const MIS_LICENCIAS = ["/(app)/mis-licencias/page", "/(app)/mis-licencias/[id]/p
 const CONTROL_AUSENCIAS = "/(app)/ausencias/page";
 const COMUNICADOS = ["/(app)/comunicados/page", "/(app)/comunicados/[id]/page"];
 const CONTROL_COMUNICADOS = ["/(app)/comunicados/nuevo/page", "/(app)/comunicados/[id]/editar/page"];
+// Every page an Empleado reaches (src/lib/auth/rutas.ts: public and
+// autenticada). The bell's notifications are in the layout, so in all of them.
+const RUTAS_EMPLEADO = ["/page", "/login/page", "/(app)/cambiar-password/page", RUTA, MIS_RECIBOS, ...MIS_LICENCIAS, ...COMUNICADOS];
+const TEXTOS_ADMIN = [
+  ...PROHIBIDOS,
+  ...RECIBOS_PROHIBIDOS,
+  ...ESTADO_PROHIBIDOS,
+  ...LICENCIAS_PROHIBIDOS,
+  ...AUSENCIAS_PROHIBIDOS,
+  ...COMUNICADOS_PROHIBIDOS,
+];
 const CONTROL_LICENCIAS = ["/(app)/aprobaciones/licencias/[id]/page", CONTROL];
 
 // The text and its \u-escaped form (a minifier may escape non-ASCII).
@@ -219,6 +234,8 @@ function main() {
     CONTROL_COMUNICADOS.every((ruta) => encontrados(chunksDeRuta(nextDir, ruta), COMUNICADOS_FORMULARIO) === COMUNICADOS_FORMULARIO.length) &&
     encontrados(archivosJs(path.join(nextDir, "server")), COMUNICADOS_PROHIBIDOS) === COMUNICADOS_PROHIBIDOS.length;
   if (!comunicadosControlOk) console.log("  control failed: the announcements Admin texts were not found in the Admin's or the server chunks.");
+  const enEmpleado = RUTAS_EMPLEADO.flatMap((ruta) => buscarProhibidos(chunksDeRuta(nextDir, ruta), TEXTOS_ADMIN).map((h) => ({ ...h, ruta })));
+  for (const { chunk, texto, ruta } of enEmpleado) console.log(`  found Admin text "${texto}" in ${ruta} chunk ${chunk}`);
   const pdfCliente = buscarProhibidos(clientes, MARCAS_PDF);
   const pdfServidor = new Set(buscarProhibidos(archivosJs(path.join(nextDir, "server")), MARCAS_PDF).map((h) => h.texto)).size === MARCAS_PDF.length;
   for (const { chunk, texto } of pdfCliente) console.log(`  PDF library marker "${texto}" found in client chunk ${chunk}`);
@@ -246,6 +263,7 @@ function main() {
     !ausenciasControlOk ||
     comunicadosProhibidos.length > 0 ||
     !comunicadosControlOk ||
+    enEmpleado.length > 0 ||
     pdfCliente.length > 0 ||
     !pdfServidor ||
     zipCliente.length > 0 ||
@@ -262,6 +280,7 @@ function main() {
   console.log("Bundle check passed: no Admin leave texts in Mi Legajo's or Mis licencias' client chunks (control found them in the Admin's).");
   console.log("Bundle check passed: no Ausencias texts in Mi Legajo's, Mis Recibos' or Mis licencias' client chunks (control found them in /ausencias and server side).");
   console.log("Bundle check passed: no announcements Admin texts in the employee routes' client chunks, Comunicados included (control found them in the Admin's and server side).");
+  console.log(`Bundle check passed: none of the ${TEXTOS_ADMIN.length} Admin texts in the client chunks of the ${RUTAS_EMPLEADO.length} routes an Empleado reaches.`);
   console.log("Bundle check passed: the PDF libraries are in no client chunk (control found them server side).");
   console.log("Bundle check passed: the ZIP writer is in no client chunk (control found it server side).");
 }
