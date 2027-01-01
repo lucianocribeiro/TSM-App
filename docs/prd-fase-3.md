@@ -251,6 +251,7 @@ No migration, and nothing on the screens changes.
 
 - **Headers, on every response:** `Strict-Transport-Security` (two years, subdomains, no `preload`), `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options: DENY`, `Permissions-Policy` with what the app does not use turned off, and `Cross-Origin-Opener-Policy`. The framework's name is no longer sent, and the browser's source maps are not published.
 - **Content-Security-Policy, enforced:** scripts only with a nonce made for each request; the Supabase project is the only other origin (uploads, images and PDF previews). Rules in the Constitution §15. Every route was already rendered per request, so the nonce changed none. The theme needs no script: the server writes it in the HTML. The only inline script of our own keeps zod from trying `eval` when it loads.
+- **Optimized images (`/_next/image`):** an explicit policy of their own, with no nonce, scripts or frames, also on the route's error responses.
 - **PDF preview in Aprobaciones:** an `<iframe>` in place of an `<object>`, which the policy refuses. A browser with no PDF viewer keeps the text that says to download the file.
 - **Dependencies:** `npm audit` went from 3 findings (1 high, 2 moderate, all in development tools) to 0 with patches only.
 - **Admin-only modules:** the lint rule covers every screen and module an Empleado reaches (Mis licencias, the notifications, the login and the password change were missing), and refuses the Admin's leave modules too. `check:bundle` looks for every Admin text in every route an Empleado reaches.

@@ -6,6 +6,7 @@ import { copy } from "../src/lib/copy/es-AR";
 import { formatCopy } from "../src/lib/copy/format";
 import { copyLicencias } from "../src/lib/copy/licencias";
 import { copyMisRecibos } from "../src/lib/copy/mis-recibos";
+import { CSP_IMAGENES } from "../src/lib/seguridad/cabeceras";
 import { THEME_COOKIE } from "../src/lib/theme/theme";
 import { adminNuevo, documentoPendiente, empleadoCompleto, pdf, registro } from "./datos";
 import { loginAs } from "./helpers";
@@ -87,6 +88,26 @@ test("the headers, on the login, a signed-in page, a redirect and a static file"
 
   await loginAs(page, await empleadoCompleto("seguridad-cabeceras", cuentas.add));
   expect(comprobar((await page.goto("/mi-legajo"))!.headers())).toBeTruthy();
+});
+
+test("/_next/image: its own policy and the fixed headers, and the logo is drawn", async ({ page, context, request }) => {
+  const violaciones = await vigilar(context);
+  await page.goto("/login");
+  const logo = page.locator('img[src*="/_next/image"]').first();
+  await expect(logo).toBeVisible();
+  await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+  expect(violaciones).toEqual([]);
+
+  const imagen = await request.get((await logo.getAttribute("src"))!);
+  const error = await request.get("/_next/image?url=%2Fno-existe.png&w=96&q=75");
+  expect(imagen.status()).toBe(200);
+  expect(imagen.headers()["content-type"]).toContain("image/");
+  expect(error.ok()).toBe(false);
+  for (const respuesta of [imagen, error]) {
+    expect(respuesta.headers()).toMatchObject(FIJAS);
+    expect(respuesta.headers()["permissions-policy"]).toContain("camera=()");
+    expect(respuesta.headers()["content-security-policy"]).toBe(CSP_IMAGENES);
+  }
 });
 
 test("an injected inline handler does not run, and is reported", async ({ page, context }) => {

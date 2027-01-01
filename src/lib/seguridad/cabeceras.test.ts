@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import nextConfig from "../../../next.config";
 import { config as configProxy, proxy } from "@/proxy";
-import { CABECERAS_FIJAS, CSP, CSP_ESTATICOS, crearNonce, NONCE, politicaDePagina, SCRIPT_SIN_EVAL } from "./cabeceras";
+import { CABECERAS_FIJAS, CSP, CSP_ESTATICOS, CSP_IMAGENES, crearNonce, NONCE, politicaDePagina, SCRIPT_SIN_EVAL } from "./cabeceras";
 
 const updateSession = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/supabase/middleware", () => ({ updateSession }));
@@ -124,8 +124,25 @@ describe("next.config", () => {
 
   it("gives the static policy to the image extensions the proxy leaves out", async () => {
     const extensiones = (texto: string) => /\(\?:([a-z|]+)\)/.exec(texto)![1];
-    const reglas = (await nextConfig.headers!()).slice(1);
+    const reglas = (await nextConfig.headers!()).slice(1).filter(({ source }) => source !== "/_next/image");
     expect(reglas.every(({ headers }) => headers[0].value === CSP_ESTATICOS)).toBe(true);
     expect(extensiones(reglas[1].source)).toBe(extensiones(configProxy.matcher[0]));
+  });
+
+  it("gives /_next/image its own policy, by rule and through the optimizer", async () => {
+    const regla = (await nextConfig.headers!()).find(({ source }) => source === "/_next/image");
+    expect(regla!.headers).toEqual([{ key: CSP, value: CSP_IMAGENES }]);
+    expect(nextConfig.images!.contentSecurityPolicy).toBe(CSP_IMAGENES);
+    expect(CSP_IMAGENES).not.toMatch(/nonce|unsafe-inline|unsafe-eval|http/);
+
+    const imagenes = directivas(CSP_IMAGENES);
+    expect(imagenes).toMatchObject({ "script-src": ["'none'"], "frame-src": ["'none'"], sandbox: [] });
+    // As strict as the static files' policy: each of its directives is the
+    // same, stricter, or falls back to default-src 'self'.
+    for (const [nombre, valores] of Object.entries(directivas(CSP_ESTATICOS))) {
+      if (nombre === "script-src") continue;
+      const propios = imagenes[nombre] ?? imagenes["default-src"];
+      expect(valores, nombre).toEqual(expect.arrayContaining(propios));
+    }
   });
 });

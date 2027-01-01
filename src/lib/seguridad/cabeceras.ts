@@ -72,6 +72,20 @@ const BASE: Directivas = {
 // so no inline script at all.
 export const CSP_ESTATICOS = serializar({ ...BASE, "script-src": ["'self'"] });
 
+// /_next/image: an image, or a short error text. Next's own policy for it
+// (script-src 'none'; frame-src 'none'; sandbox) plus the rest of ours, with
+// no exception for inline styles.
+export const CSP_IMAGENES = serializar({
+  "default-src": ["'self'"],
+  "script-src": ["'none'"],
+  "frame-src": ["'none'"],
+  "object-src": ["'none'"],
+  "base-uri": ["'self'"],
+  "form-action": ["'self'"],
+  "frame-ancestors": ["'none'"],
+  sandbox: [],
+});
+
 // 128 random bits, new on every request.
 export function crearNonce(): string {
   return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
