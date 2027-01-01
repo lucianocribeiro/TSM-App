@@ -1177,7 +1177,7 @@ describe("action boundary matrix (GAP-04)", () => {
     if (destinatario.error) throw new Error(`recipient fixture failed: ${destinatario.error.message}`);
     const filaAdjunto = await service
       .from("comunicado_adjuntos")
-      .insert({ comunicado_id: comunicadoId, archivo_path: comunicadoPath, subido_por: licenciado.id })
+      .insert({ comunicado_id: comunicadoId, archivo_path: comunicadoPath, nombre: "frontera.pdf", subido_por: licenciado.id })
       .select("id")
       .single();
     if (filaAdjunto.error) throw new Error(`attachment row fixture failed: ${filaAdjunto.error.message}`);

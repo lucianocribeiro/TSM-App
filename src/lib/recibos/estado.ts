@@ -8,6 +8,7 @@ import { copyRecibos, type EstadoFirmaFila } from "@/lib/copy/recibos";
 import { copyTiposRecibo } from "@/lib/copy/tipos-recibo";
 import { fechaYHora } from "@/lib/format/fecha";
 import type { Database } from "@/lib/supabase/database.types";
+import { leerPorTandas } from "@/lib/supabase/tandas";
 import { createClient } from "@/lib/supabase/server";
 import { nombreVisible } from "./carga-datos";
 import { cuentasExcluidas } from "./exclusiones";
@@ -111,7 +112,7 @@ export function mapaDeNombres(ids: readonly string[], personas: readonly Persona
 async function personasDe(client: Client, ids: readonly string[]): Promise<Persona[] | null> {
   const unicos = [...new Set(ids)];
   if (unicos.length === 0) return [];
-  const legajos = await client.from("legajos").select("profile_id, nombres, apellido").in("profile_id", unicos);
+  const legajos = await leerPorTandas(unicos, (tanda) => client.from("legajos").select("profile_id, nombres, apellido").in("profile_id", tanda));
   if (legajos.error) return null;
   const porPerfil = new Map((legajos.data ?? []).map((legajo) => [legajo.profile_id, legajo]));
 

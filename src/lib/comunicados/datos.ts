@@ -6,7 +6,6 @@ import { SIGNED_URL_TTL_SECONDS } from "@/lib/documentos/signed-url";
 import type { Database } from "@/lib/supabase/database.types";
 import { leerTodo } from "./paginas";
 import { COMUNICADOS_BUCKET, type ComunicadoDetalle, type ComunicadoRecibido } from "./tipos";
-import { formatoDe } from "./vista";
 
 // The reads of any active account, with its own session. RLS shows an
 // Empleado only the announcements addressed to it, but an Admin every one,
@@ -73,10 +72,11 @@ export async function cargarComunicado(client: Client, yo: string, id: string): 
     visibles(client),
     client
       .from("comunicados")
-      .select("id, titulo, cuerpo, version, publicado_en, editado_en, comunicado_adjuntos(id, archivo_path, subido_en), comunicado_lecturas(version)")
+      .select("id, titulo, cuerpo, version, publicado_en, editado_en, comunicado_adjuntos(id, nombre, subido_en), comunicado_lecturas(version)")
       .eq("id", id)
       .eq("comunicado_lecturas.profile_id", yo)
       .order("subido_en", { referencedTable: "comunicado_adjuntos" })
+      .order("nombre", { referencedTable: "comunicado_adjuntos" })
       .order("id", { referencedTable: "comunicado_adjuntos" })
       .maybeSingle(),
   ]);
@@ -88,7 +88,7 @@ export async function cargarComunicado(client: Client, yo: string, id: string): 
     cuerpo: data.cuerpo,
     publicadoEn: data.publicado_en,
     editadoEn: data.editado_en,
-    adjuntos: data.comunicado_adjuntos.map((adjunto) => ({ id: adjunto.id, formato: formatoDe(adjunto.archivo_path) })),
+    adjuntos: data.comunicado_adjuntos.map(({ id: adjuntoId, nombre }) => ({ id: adjuntoId, nombre })),
     porLeer: mios.has(data.id) && !leyo(data.version, data.comunicado_lecturas),
   };
 }

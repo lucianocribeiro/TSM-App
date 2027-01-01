@@ -18,7 +18,8 @@ export type ComunicadoRecibido = {
   leido: boolean;
 };
 
-export type Adjunto = { id: string; formato: string };
+// The name of the file the Admin chose (CR-12): text, never a path.
+export type Adjunto = { id: string; nombre: string };
 
 export type ComunicadoDetalle = {
   id: string;

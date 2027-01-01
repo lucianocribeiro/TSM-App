@@ -136,6 +136,7 @@ export type Database = {
           archivo_path: string
           comunicado_id: string
           id: string
+          nombre: string
           subido_en: string
           subido_por: string
         }
@@ -143,6 +144,7 @@ export type Database = {
           archivo_path: string
           comunicado_id: string
           id?: string
+          nombre: string
           subido_en?: string
           subido_por: string
         }
@@ -150,6 +152,7 @@ export type Database = {
           archivo_path?: string
           comunicado_id?: string
           id?: string
+          nombre?: string
           subido_en?: string
           subido_por?: string
         }
@@ -1633,7 +1636,7 @@ export type Database = {
       comunicado_borrar: { Args: { p_id: string }; Returns: string[] }
       comunicado_editar: {
         Args: {
-          p_adjuntos_nuevos?: string[]
+          p_adjuntos_nuevos?: Json
           p_adjuntos_quitar?: string[]
           p_area?: string
           p_audiencia: Database["public"]["Enums"]["comunicado_audiencia"]
@@ -1648,7 +1651,7 @@ export type Database = {
       comunicado_marcar_leido: { Args: { p_id: string }; Returns: undefined }
       comunicado_publicar: {
         Args: {
-          p_adjuntos?: string[]
+          p_adjuntos?: Json
           p_area?: string
           p_audiencia: Database["public"]["Enums"]["comunicado_audiencia"]
           p_cuerpo: string

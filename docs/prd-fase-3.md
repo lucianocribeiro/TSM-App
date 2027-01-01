@@ -175,7 +175,9 @@ Each is one transaction: it does everything or nothing. Someone who joins the au
 ### 4.4 Publication flow
 1. The server generates the announcement's id.
 2. The Admin's browser uploads the attachments, with their own session, to `<id>/<uuid>.<ext>` in the private bucket `comunicados`.
-3. One call to `comunicado_publicar` with that id and the paths creates everything. A path that is not stored is refused (`archivo_inexistente`).
+3. One call to `comunicado_publicar` with that id and, for each attachment, its path and its name creates everything. A path that is not stored is refused (`archivo_inexistente`), and so is a name that is not valid (`nombre_adjunto_invalido`).
+
+**The name (CR-12, Luciano's decision of 31/12/2026).** It is the one of the file the Admin chose, without its folder, up to 200 characters: the app cuts a longer one and keeps its extension. No slashes or control characters. It is never part of the path. The attachments from before CR-12 keep the text they were shown with («Adjunto 1 (PDF)»).
 
 Editing works the same way with the existing id. The files whose paths `comunicado_editar` or `comunicado_borrar` return are deleted by the app afterwards; the database refuses to delete a file an attachment still names.
 
@@ -198,12 +200,12 @@ Editing works the same way with the existing id. The files whose paths `comunica
 |---|---|---|
 | `/comunicados` | Any active account | The ones addressed to the reader today, newest first: title, dates, number of attachments and a «Sin leer» mark. «N sin leer» above. An Admin sees here only their own too, and a link to manage |
 | `/comunicados/[id]` | Any active account | The title, the dates, the plain text as it was written (no HTML, markdown or links) and the attachments |
-| `/comunicados/gestion` | Admin | Every announcement: title, audience, dates and «Leído por X de Y» |
+| `/comunicados/gestion` | Admin | Every announcement: title, audience, dates, attachments and «Leído por X de Y» |
 | `/comunicados/nuevo`, `/comunicados/[id]/editar` | Admin | The form |
 | `/comunicados/[id]/lecturas` | Admin | Who read the current version, with the date, and who is missing |
 
 - **Reading.** Opening an announcement marks its current version read. If that fails the page is shown all the same and it stays unread. One that is not addressed to the reader and one that does not exist give the same 404. An Admin can open any of them, from the management page; it is marked read only when it is addressed to them.
-- **Attachments.** «Ver» opens a 5-minute signed URL in a new tab. The original file names are not stored: they are shown as «Adjunto 1 (PDF)».
+- **Attachments.** «Ver» opens a 5-minute signed URL in a new tab. Each one is shown with its real name, as plain text, in the detail, the edition and the management page (CR-12).
 - **Never shown to who receives it:** who else got it, nor an Área or Sucursal.
 - **«Leído por X de Y».** Y is the active accounts that see it today, the author included when the audience reaches them; X, how many of those read the current version. Someone who read it and no longer sees it is in neither.
 - **Audience.** Área and Sucursal offer the items of Configuración, with the inactive ones a legajo still has. People are searched by name among the active accounts; without a name in the legajo, by the email.

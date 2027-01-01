@@ -5,6 +5,7 @@ import { copyRecibos } from "@/lib/copy/recibos";
 import { listarCuentas } from "@/lib/admin/cuentas";
 import { nombreCompleto } from "@/lib/cuentas/listado";
 import type { Database } from "@/lib/supabase/database.types";
+import { leerPorTandas } from "@/lib/supabase/tandas";
 import { nombreVisible } from "./carga-datos";
 import { cuentasExcluidas } from "./exclusiones";
 import { armarCuentasInclusion, type CuentaInclusion } from "./inclusion-vista";
@@ -44,7 +45,7 @@ export async function cargarInclusion(client: Client): Promise<CuentaInclusion[]
   if (perfiles.error || !excluidas || !duenos) return null;
   const ids = (perfiles.data ?? []).map((perfil) => perfil.id);
   if (ids.length === 0) return [];
-  const legajos = await client.from("legajos").select("profile_id, nombres, apellido").in("profile_id", ids);
+  const legajos = await leerPorTandas(ids, (tanda) => client.from("legajos").select("profile_id, nombres, apellido").in("profile_id", tanda));
   if (legajos.error) return null;
   const porPerfil = new Map((legajos.data ?? []).map((legajo) => [legajo.profile_id, legajo]));
 

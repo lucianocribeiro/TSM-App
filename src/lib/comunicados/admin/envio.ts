@@ -2,6 +2,8 @@ import type { ActionResult } from "@/lib/action-result";
 import { copyComunicadosAdmin } from "@/lib/copy/comunicados-admin";
 import { formatCopy } from "@/lib/copy/format";
 import type { ArchivoDeclarado } from "@/lib/licencias/validacion";
+import { nombreDeArchivo } from "./nombre";
+import type { AdjuntoNuevo } from "./tipos";
 
 // The browser side of publishing and editing: paths from the server, every
 // file to Storage, and only then one call that writes the announcement. If a
@@ -15,7 +17,7 @@ export type EnvioPasos<A extends ArchivoDeclarado = File> = {
   subirArchivo: (path: string, archivo: A) => Promise<{ error: unknown }>;
   descartar: (input: { paths: string[] }) => Promise<ActionResult>;
   // Publishes or edits.
-  guardar: (id: string, paths: string[]) => Promise<ActionResult>;
+  guardar: (id: string, adjuntos: AdjuntoNuevo[]) => Promise<ActionResult>;
 };
 
 export type EnvioResultado = { ok: true } | { ok: false; error: string; id: string | null; fieldErrors?: Record<string, string> };
@@ -53,7 +55,7 @@ export async function enviarComunicado<A extends ArchivoDeclarado>(
     }
   }
 
-  const guardada = await pasos.guardar(id, paths).catch(() => null);
+  const guardada = await pasos.guardar(id, paths.map((path, i) => ({ path, nombre: nombreDeArchivo(archivos[i].name) }))).catch(() => null);
   if (guardada?.ok) return { ok: true };
   await descartar(paths);
   return guardada ? { ...guardada, id } : { ok: false, id, error: textos.sinRespuesta };

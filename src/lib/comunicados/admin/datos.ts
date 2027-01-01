@@ -9,7 +9,6 @@ import { filtrarLegajos, FILTROS_INICIALES, opcionesFiltro, type LegajoListItem 
 import type { Database } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
 import { leerTodo } from "../paginas";
-import { formatoDe } from "../vista";
 import { alcanza, textoAudiencia, type Audiencia } from "./alcance";
 import type { ComunicadoEdicion, ComunicadoGestion, Lecturas, OpcionesFormulario, Persona } from "./tipos";
 
@@ -70,9 +69,12 @@ export async function cargarGestion(): Promise<ComunicadoGestion[] | null> {
     leerTodo((desde, hasta) =>
       client
         .from("comunicados")
-        .select("id, titulo, audiencia, version, publicado_en, editado_en")
+        .select("id, titulo, audiencia, version, publicado_en, editado_en, comunicado_adjuntos(id, nombre, subido_en)")
         .order("publicado_en", { ascending: false })
         .order("id")
+        .order("subido_en", { referencedTable: "comunicado_adjuntos" })
+        .order("nombre", { referencedTable: "comunicado_adjuntos" })
+        .order("id", { referencedTable: "comunicado_adjuntos" })
         .range(desde, hasta),
     ),
     leerAudiencias(client),
@@ -100,6 +102,7 @@ export async function cargarGestion(): Promise<ComunicadoGestion[] | null> {
       audiencia: textoAudiencia(audiencia, (id) => items.get(id)),
       publicadoEn: fila.publicado_en,
       editadoEn: fila.editado_en,
+      adjuntos: fila.comunicado_adjuntos.map(({ id, nombre }) => ({ id, nombre })),
       leyeron: alcance.filter((cuenta) => leidas.has(`${fila.id} ${fila.version} ${cuenta.profileId}`)).length,
       alcance: alcance.length,
     };
@@ -173,9 +176,10 @@ export async function cargarEdicion(
   const [{ data, error }, audienciaDe, listado] = await Promise.all([
     client
       .from("comunicados")
-      .select("id, titulo, cuerpo, audiencia, comunicado_adjuntos(id, archivo_path, subido_en)")
+      .select("id, titulo, cuerpo, audiencia, comunicado_adjuntos(id, nombre, subido_en)")
       .eq("id", id)
       .order("subido_en", { referencedTable: "comunicado_adjuntos" })
+      .order("nombre", { referencedTable: "comunicado_adjuntos" })
       .order("id", { referencedTable: "comunicado_adjuntos" })
       .maybeSingle(),
     leerAudiencias(client),
@@ -201,7 +205,7 @@ export async function cargarEdicion(
         personas: [...destinatarios],
       },
       elegidas: personas.filter((persona) => destinatarios.has(persona.id)),
-      adjuntos: data.comunicado_adjuntos.map((adjunto) => ({ id: adjunto.id, formato: formatoDe(adjunto.archivo_path) })),
+      adjuntos: data.comunicado_adjuntos.map(({ id: adjuntoId, nombre }) => ({ id: adjuntoId, nombre })),
     },
     opciones: {
       areas: opciones(listado, "area", areaId),

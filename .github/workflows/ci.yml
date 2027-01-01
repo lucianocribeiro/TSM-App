@@ -78,11 +78,14 @@ jobs:
         run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit
       - name: Export local Supabase env
         run: |
+          umask 077
           supabase status -o env \
             --override-name api.url=NEXT_PUBLIC_SUPABASE_URL \
             --override-name auth.anon_key=NEXT_PUBLIC_SUPABASE_ANON_KEY \
             --override-name auth.service_role_key=SUPABASE_SERVICE_ROLE_KEY \
-            | grep -E '^(NEXT_PUBLIC_SUPABASE_URL|NEXT_PUBLIC_SUPABASE_ANON_KEY|SUPABASE_SERVICE_ROLE_KEY)=' \
+            | grep -E '^[A-Z0-9_]+=".*"$' > "$RUNNER_TEMP/supabase-status.env"
+          # The whole file is only for masking the container logs, if the job fails.
+          grep -E '^(NEXT_PUBLIC_SUPABASE_URL|NEXT_PUBLIC_SUPABASE_ANON_KEY|SUPABASE_SERVICE_ROLE_KEY)=' "$RUNNER_TEMP/supabase-status.env" \
             | sed -E 's/="(.*)"$/=\1/' > "$RUNNER_TEMP/supabase.env"
           for name in NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY; do
             grep -q "^${name}=." "$RUNNER_TEMP/supabase.env" || { echo "Missing ${name} from supabase status"; exit 1; }
@@ -102,6 +105,37 @@ jobs:
         run: |
           npm run db:types
           git diff --exit-code -- src/lib/supabase/database.types.ts
+      # CR-12: why the local stack failed. Only when the job did: the log of
+      # every container the CLI started, never its environment (docker inspect
+      # prints two named fields only). Anyone can download an artifact of this
+      # repository: the raw logs stay in RUNNER_TEMP, and only what
+      # scripts/ci/sanitizar-logs.mjs masked is uploaded. It gets the job's own
+      # secrets as environment variables, never printed. If this step fails,
+      # nothing is uploaded and the job still shows its own failure.
+      - name: Collect the Supabase container logs
+        id: supabase-logs
+        if: failure()
+        continue-on-error: true
+        shell: bash
+        run: |
+          raw="$RUNNER_TEMP/supabase-logs-raw"
+          trap 'rm -rf "$raw"' EXIT
+          mkdir -p "$raw"
+          docker ps -a --filter name=supabase_ --format '{{.Names}}\t{{.Status}}\t{{.Image}}' > "$raw/containers.txt"
+          for name in $(docker ps -a --filter name=supabase_ --format '{{.Names}}'); do
+            docker inspect --format '{{.Name}} restarts={{.RestartCount}} oom={{.State.OOMKilled}}' "$name" >> "$raw/containers.txt"
+            docker logs --timestamps "$name" > "$raw/$name.log" 2>&1 || true
+          done
+          set -a
+          . "$RUNNER_TEMP/supabase-status.env"
+          set +a
+          node scripts/ci/sanitizar-logs.mjs "$raw" "$RUNNER_TEMP/supabase-logs"
+      - uses: actions/upload-artifact@v7
+        if: ${{ failure() && steps.supabase-logs.outcome == 'success' }}
+        with:
+          name: supabase-logs-integration
+          path: ${{ runner.temp }}/supabase-logs/
+          retention-days: 7
       - name: Stop local Supabase
         if: always()
         run: supabase stop --no-backup
@@ -123,11 +157,14 @@ jobs:
         run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit
       - name: Export local Supabase env
         run: |
+          umask 077
           supabase status -o env \
             --override-name api.url=NEXT_PUBLIC_SUPABASE_URL \
             --override-name auth.anon_key=NEXT_PUBLIC_SUPABASE_ANON_KEY \
             --override-name auth.service_role_key=SUPABASE_SERVICE_ROLE_KEY \
-            | grep -E '^(NEXT_PUBLIC_SUPABASE_URL|NEXT_PUBLIC_SUPABASE_ANON_KEY|SUPABASE_SERVICE_ROLE_KEY)=' \
+            | grep -E '^[A-Z0-9_]+=".*"$' > "$RUNNER_TEMP/supabase-status.env"
+          # The whole file is only for masking the container logs, if the job fails.
+          grep -E '^(NEXT_PUBLIC_SUPABASE_URL|NEXT_PUBLIC_SUPABASE_ANON_KEY|SUPABASE_SERVICE_ROLE_KEY)=' "$RUNNER_TEMP/supabase-status.env" \
             | sed -E 's/="(.*)"$/=\1/' > "$RUNNER_TEMP/supabase.env"
           for name in NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY; do
             grep -q "^${name}=." "$RUNNER_TEMP/supabase.env" || { echo "Missing ${name} from supabase status"; exit 1; }
@@ -143,6 +180,32 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       - run: npm run test:e2e
+      # CR-12: why the local stack failed. Only when the job did: the log of
+      # every container the CLI started, never its environment (docker inspect
+      # prints two named fields only). Anyone can download an artifact of this
+      # repository: the raw logs stay in RUNNER_TEMP, and only what
+      # scripts/ci/sanitizar-logs.mjs masked is uploaded. It gets the job's own
+      # secrets as environment variables, never printed. If this step fails,
+      # nothing is uploaded by this job and the job still shows its own failure.
+      - name: Collect the Supabase container logs
+        id: supabase-logs
+        if: failure()
+        continue-on-error: true
+        shell: bash
+        run: |
+          raw="$RUNNER_TEMP/supabase-logs-raw"
+          trap 'rm -rf "$raw"' EXIT
+          mkdir -p "$raw" test-results
+          docker ps -a --filter name=supabase_ --format '{{.Names}}\t{{.Status}}\t{{.Image}}' > "$raw/containers.txt"
+          for name in $(docker ps -a --filter name=supabase_ --format '{{.Names}}'); do
+            docker inspect --format '{{.Name}} restarts={{.RestartCount}} oom={{.State.OOMKilled}}' "$name" >> "$raw/containers.txt"
+            docker logs --timestamps "$name" > "$raw/$name.log" 2>&1 || true
+          done
+          set -a
+          . "$RUNNER_TEMP/supabase-status.env"
+          E2E_GENERATED_PASSWORDS="$(cat .e2e-secrets/generated.txt 2>/dev/null || true)"
+          set +a
+          node scripts/ci/sanitizar-logs.mjs "$raw" "test-results/supabase-logs"
       # No generated password, nor this run's SESSION_SECRET, may reach an
       # artifact: scan everything that could be uploaded (including trace
       # zips) before uploading anything.
@@ -151,7 +214,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: node e2e/scan-artifacts.mjs
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() && steps.artifact-scan.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.artifact-scan.outcome == 'success' && steps.supabase-logs.outcome != 'failure' }}
         with:
           name: e2e-screenshots
           path: test-results/screenshots/
@@ -159,16 +222,22 @@ jobs:
       # The visual matrix (e2e/matriz-visual.spec.ts): main screens, light and
       # dark, 1280px and 390px, for review.
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() && steps.artifact-scan.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.artifact-scan.outcome == 'success' && steps.supabase-logs.outcome != 'failure' }}
         with:
           name: e2e-visual-matrix
           path: test-results/visual-matrix/
           retention-days: 14
       - uses: actions/upload-artifact@v7
-        if: ${{ failure() && steps.artifact-scan.outcome == 'success' }}
+        if: ${{ failure() && steps.artifact-scan.outcome == 'success' && steps.supabase-logs.outcome != 'failure' }}
         with:
           name: playwright-report
           path: playwright-report/
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
+        if: ${{ failure() && steps.artifact-scan.outcome == 'success' && steps.supabase-logs.outcome == 'success' }}
+        with:
+          name: supabase-logs-e2e
+          path: test-results/supabase-logs/
           retention-days: 7
       - name: Stop local Supabase
         if: always()

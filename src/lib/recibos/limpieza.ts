@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { UMBRAL_HUERFANO_MS } from "@/lib/documentos/limpieza";
 import type { Database } from "@/lib/supabase/database.types";
+import { leerPorTandas, TANDA_RUTAS } from "@/lib/supabase/tandas";
 import { FIRMAS_BUCKET, RECIBOS_BUCKET } from "./tipos";
 
 // Orphan sweep for the recibos and firmas buckets (F2-03), the legajo
@@ -29,13 +30,10 @@ export type BarridoRecibosResultado =
   | { ok: false; eliminados: number; fallidos: string[] };
 
 // One reader per referencing column: the paths of the batch that a row holds.
-type Lector = (client: Client, lote: string[]) => PromiseLike<string[]>;
+type Lector = (client: Client, lote: string[]) => PromiseLike<{ data: string[] | null; error: unknown }>;
 
 function leer<T>(columna: keyof T & string) {
-  return async ({ data, error }: { data: T[] | null; error: unknown }): Promise<string[]> => {
-    if (error) throw new LecturaFallida();
-    return (data ?? []).map((fila) => String(fila[columna]));
-  };
+  return ({ data, error }: { data: T[] | null; error: unknown }) => ({ data: data && data.map((fila) => String(fila[columna])), error });
 }
 
 const REFERENCIAS: Record<string, readonly Lector[]> = {
@@ -50,8 +48,6 @@ const REFERENCIAS: Record<string, readonly Lector[]> = {
 };
 
 const PAGINA = 1000;
-// Paths per reference query (keeps the URL of the "in" filter short).
-const LOTE = 100;
 
 // Old enough and not referenced. Objects without a creation time are left alone.
 export function seleccionarHuerfanos(
@@ -85,9 +81,9 @@ async function listarTodo(client: Client, bucket: string, carpeta = ""): Promise
 async function referenciados(client: Client, bucket: string, paths: readonly string[]): Promise<Set<string>> {
   const encontrados = new Set<string>();
   for (const lector of REFERENCIAS[bucket] ?? []) {
-    for (let i = 0; i < paths.length; i += LOTE) {
-      for (const path of await lector(client, paths.slice(i, i + LOTE))) encontrados.add(path);
-    }
+    const { data } = await leerPorTandas(paths, (lote) => lector(client, lote), TANDA_RUTAS);
+    if (!data) throw new LecturaFallida();
+    for (const path of data) encontrados.add(path);
   }
   return encontrados;
 }

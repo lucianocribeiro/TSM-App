@@ -174,6 +174,9 @@ test("CR-6: a file without the Firma Empleado spot is registered and the Admin i
   expect(primero).toMatchObject({ estado: "pendiente" });
   await aviso.getByRole("button", { name: t.dialogos.sinLugarFirma.entendido }).click();
   await expect(aviso).toHaveCount(0);
+  // The refreshed list, with the receipt's line: until then the next file
+  // would go through "Agregar recibo", which is not a replacement.
+  await expect(lineaSueldo(page, caro.nombre)).toBeVisible();
 
   // With the spot, as a replacement: the question, then no notice.
   await subirEn(page, caro.nombre, caro.dni);
