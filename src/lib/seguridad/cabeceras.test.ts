@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import nextConfig from "../../../next.config";
 import { config as configProxy, proxy } from "@/proxy";
-import { CABECERAS_FIJAS, CSP, CSP_ESTATICOS, crearNonce, politicaDePagina } from "./cabeceras";
+import { CABECERAS_FIJAS, CSP, CSP_ESTATICOS, crearNonce, NONCE, politicaDePagina, SCRIPT_SIN_EVAL } from "./cabeceras";
 
 const updateSession = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/supabase/middleware", () => ({ updateSession }));
@@ -82,9 +82,11 @@ describe("proxy", () => {
     expect(politicas[0]).not.toBe(politicas[1]);
   });
 
-  it("does not take a policy, and so a nonce, sent by the client", async () => {
+  it("does not take a policy or a nonce sent by the client", async () => {
     updateSession.mockImplementation(async () => NextResponse.next());
-    const response = await pedir({ [CSP]: "script-src 'nonce-deafuera'" });
+    const response = await pedir({ [CSP]: "script-src 'nonce-deafuera'", [NONCE]: "deafuera" });
+    expect(response.headers.get(CSP)).toContain(`'nonce-${updateSession.mock.calls[0][0].headers.get(NONCE)}'`);
+    expect(updateSession.mock.calls[0][0].headers.get(NONCE)).not.toBe("deafuera");
     expect(updateSession.mock.calls[0][0].headers.get(CSP)).not.toContain("deafuera");
     expect(response.headers.get(CSP)).not.toContain("deafuera");
   });
@@ -92,6 +94,15 @@ describe("proxy", () => {
   it("also covers the guard's redirects", async () => {
     updateSession.mockImplementation(async () => NextResponse.redirect("https://app.test/login"));
     expect((await pedir()).headers.get(CSP)).toContain("frame-ancestors 'none'");
+  });
+});
+
+describe("the root layout's script", () => {
+  it("is the setting zod reads, so its update cannot drop it unnoticed", async () => {
+    const { z } = await import("zod");
+    const global = globalThis as unknown as { __zod_globalConfig?: object };
+    expect(z.config()).toBe(global.__zod_globalConfig);
+    expect(SCRIPT_SIN_EVAL).toBe("globalThis.__zod_globalConfig={jitless:true}");
   });
 });
 

@@ -38,6 +38,16 @@ export const CABECERAS_FIJAS: { key: string; value: string }[] = [
 
 export const CSP = "Content-Security-Policy";
 
+// The request header with the nonce, for the root layout's own script.
+export const NONCE = "x-nonce";
+
+// That script: zod, when it loads in the browser, tries `new Function` to
+// know whether it may compile its schemas. The policy refuses it and zod goes
+// on without it, but the browser reports a violation each time. This setting
+// of zod (z.config({ jitless: true })) skips the try; it must be there before
+// any schema is created.
+export const SCRIPT_SIN_EVAL = "globalThis.__zod_globalConfig={jitless:true}";
+
 type Directivas = Record<string, string[]>;
 
 const serializar = (directivas: Directivas) =>
