@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import type { ReactNode } from "react";
 import { copy } from "@/lib/copy/es-AR";
+import { NONCE, SCRIPT_SIN_EVAL } from "@/lib/seguridad/cabeceras";
 import { parseTheme, THEME_COOKIE } from "@/lib/theme/theme";
 import "./globals.css";
 
@@ -46,6 +47,7 @@ export default async function RootLayout({
 }: Readonly<{ children: ReactNode }>) {
   // Theme is resolved on the server so the first paint already uses it.
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
+  const nonce = (await headers()).get(NONCE) ?? undefined;
 
   return (
     <html
@@ -53,6 +55,10 @@ export default async function RootLayout({
       data-theme={theme}
       className={`${headingFont.variable} ${bodyFont.variable} h-full`}
     >
+      <head>
+        {/* The browser hides the nonce from scripts, so React cannot compare it. */}
+        <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: SCRIPT_SIN_EVAL }} />
+      </head>
       <body className="min-h-full">{children}</body>
     </html>
   );

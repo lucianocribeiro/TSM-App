@@ -1,14 +1,14 @@
-# PRD Fase 3 v0.8 — Licencias, comunicados y cierre de producción
+# PRD Fase 3 v0.9 — Licencias, comunicados y cierre de producción
 
 | Field | Value |
 |---|---|
 | Project | APP - TSM — Portal "Mi TSM" (Tecno San Martín) |
 | Phase | Fase 3 |
-| Status | Draft (v0.8), created by `TSM-F3-02`, pieces described by `TSM-F3-02-FIX-01`, licencias in detail by `TSM-F3-03`, Mis licencias by `TSM-F3-04`, the Admin's side by `TSM-F3-05`, the calendar by `TSM-F3-06`, the comunicados schema by `TSM-F3-07`, the Comunicados screens by `TSM-F3-08` |
-| Sources | Prompts `TSM-F3-02` (Luciano's decisions for the phase), `TSM-F3-02-FIX-01` (the pieces) `TSM-F3-03` (licencias), `TSM-F3-04` (Mis licencias), `TSM-F3-05` (the Admin's side), `TSM-F3-06` (the calendar), `TSM-F3-07` (the comunicados schema) and `TSM-F3-08` (the Comunicados screens), PRD Fase 2 v1.5, Constitution v0.21 |
-| Date | 31/12/2026 |
+| Status | Draft (v0.9), created by `TSM-F3-02`, pieces described by `TSM-F3-02-FIX-01`, licencias in detail by `TSM-F3-03`, Mis licencias by `TSM-F3-04`, the Admin's side by `TSM-F3-05`, the calendar by `TSM-F3-06`, the comunicados schema by `TSM-F3-07`, the Comunicados screens by `TSM-F3-08`, the production security by `TSM-F3-09` |
+| Sources | Prompts `TSM-F3-02` (Luciano's decisions for the phase), `TSM-F3-02-FIX-01` (the pieces) `TSM-F3-03` (licencias), `TSM-F3-04` (Mis licencias), `TSM-F3-05` (the Admin's side), `TSM-F3-06` (the calendar), `TSM-F3-07` (the comunicados schema), `TSM-F3-08` (the Comunicados screens) and `TSM-F3-09` (production security), PRD Fase 2 v1.5, Constitution v0.22 |
+| Date | 01/01/2027 |
 
-Change log: v0.8 — F3-08 in detail (§4.7): the received list and the detail, the Admin's management, the publication and edition flow, the confirmations, the reads, the orphan sweep, the menu's unread count and the destinations of the two notifications (TSM-F3-08). v0.7 — F3-07 in detail (§4): audience, dynamic visibility, read by version, editing, deleting, attachments, the publication flow and the reminders for F3-08; Luciano's decisions of 30/12/2026; the `comunicado_editado` notification (TSM-F3-07). v0.6 — F3-06 in detail (§3.10): the monthly calendar of approved leaves, its filters and the «En licencia» card; Luciano's decisions: only Admins see the calendar, filters by Área, Sucursal and Tipo, approved leaves only (TSM-F3-06). v0.5 — F3-05 in detail (§3.9): the inbox with its filter and count, the Admin's detail, the legajo section and its form, and the Admin's sweep; Luciano's decision that entering a leave for someone lives in that person's legajo; the bell's counts follow the navigation (RF-36) and `licencia_pendiente` leads to the request (TSM-F3-05). v0.4 — F3-04 in detail (§3.8): screens, upload flow, messages, sweep and the policies for unregistered files; the destinations of the owner's leave notifications (TSM-F3-04). v0.3 — F3-03 in detail (§3.3 to §3.7): states and transitions, who can do what, notes and reasons, proofs, overlap, notifications and purge; Luciano's decisions on cancelling with a proof requested, the optional note and the mandatory reason; what F3-04 and F3-05 must keep (TSM-F3-03). v0.2 — the pieces F3-03 to F3-09 and F3-12 to F3-14 described (§2), no decision changed (TSM-F3-02-FIX-01). v0.1 — first draft: objective, pieces, Luciano's decisions on licencias, aprobación, comunicados, retención and notificaciones; the notifications infrastructure in detail (F3-02).
+Change log: v0.9 — F3-09 in detail (§8): HTTP security headers, the Content-Security-Policy, the dependency audit and the lint rule of the Admin-only modules. v0.8 — F3-08 in detail (§4.7): the received list and the detail, the Admin's management, the publication and edition flow, the confirmations, the reads, the orphan sweep, the menu's unread count and the destinations of the two notifications (TSM-F3-08). v0.7 — F3-07 in detail (§4): audience, dynamic visibility, read by version, editing, deleting, attachments, the publication flow and the reminders for F3-08; Luciano's decisions of 30/12/2026; the `comunicado_editado` notification (TSM-F3-07). v0.6 — F3-06 in detail (§3.10): the monthly calendar of approved leaves, its filters and the «En licencia» card; Luciano's decisions: only Admins see the calendar, filters by Área, Sucursal and Tipo, approved leaves only (TSM-F3-06). v0.5 — F3-05 in detail (§3.9): the inbox with its filter and count, the Admin's detail, the legajo section and its form, and the Admin's sweep; Luciano's decision that entering a leave for someone lives in that person's legajo; the bell's counts follow the navigation (RF-36) and `licencia_pendiente` leads to the request (TSM-F3-05). v0.4 — F3-04 in detail (§3.8): screens, upload flow, messages, sweep and the policies for unregistered files; the destinations of the owner's leave notifications (TSM-F3-04). v0.3 — F3-03 in detail (§3.3 to §3.7): states and transitions, who can do what, notes and reasons, proofs, overlap, notifications and purge; Luciano's decisions on cancelling with a proof requested, the optional note and the mandatory reason; what F3-04 and F3-05 must keep (TSM-F3-03). v0.2 — the pieces F3-03 to F3-09 and F3-12 to F3-14 described (§2), no decision changed (TSM-F3-02-FIX-01). v0.1 — first draft: objective, pieces, Luciano's decisions on licencias, aprobación, comunicados, retención and notificaciones; the notifications infrastructure in detail (F3-02).
 
 ---
 
@@ -31,8 +31,8 @@ In-app notifications (F3-02) serve the first two.
 | F3-05 | **Admin:** leave requests in the Aprobaciones inbox with a filter by type; approve, reject or ask for a proof; enter a leave on behalf of an employee (approved at once); notification to the employee. Updates the destinations of the leave notifications and how the badge updates on navigation (§3.9) | Done |
 | F3-06 | **Calendario de ausencias:** monthly view of the approved leaves with filters by Área, Sucursal and Tipo, and the «En licencia» card in Legajos. Only Admins see it (§3.10) | Done |
 | F3-07 | **Esquema de comunicados:** announcements, audience (every active account, an Área, a Sucursal or chosen people), attachments, a read record per account and version, the functions to publish, edit, delete and mark read, and the `comunicado_nuevo` and `comunicado_editado` notifications. Typed refusal in `purgar_cuenta` (§4) | Done |
-| F3-08 | **Comunicados:** the Admin publishes; each account sees its list with read and unread ones and gets the notification. Updates the destinations of `comunicado_nuevo` and `comunicado_editado`, and adds the orphan sweep of the bucket (§4.7) | This piece |
-| F3-09 | **Seguridad de producción:** review of the HTTP headers and full dependency audit | To do |
+| F3-08 | **Comunicados:** the Admin publishes; each account sees its list with read and unread ones and gets the notification. Updates the destinations of `comunicado_nuevo` and `comunicado_editado`, and adds the orphan sweep of the bucket (§4.7) | Done |
+| F3-09 | **Seguridad de producción:** HTTP security headers with a strict Content-Security-Policy, full dependency audit, and the Admin-only lint rule on every employee screen (§8) | This piece |
 | F3-10 | Database sizing | **No work:** 20 to 50 people, the database needs no special sizing |
 | F3-11 | Handled by Luciano | **Out of the development scope** |
 | F3-12 | **Retención:** documented rule (§6: the deactivated account is kept and nothing is deleted) and typed refusal in `purgar_cuenta` for the Fase 2 receipt tables, which today arrive as a raw 23503 error | To build |
@@ -245,6 +245,17 @@ A deactivated account is kept. Nothing is deleted. F3-12 documents the rule.
 - The pre-go-live checklist.
 - F3-11.
 
-## 8. Definition of Done
+## 8. Seguridad de producción (F3-09)
+
+No migration, and nothing on the screens changes.
+
+- **Headers, on every response:** `Strict-Transport-Security` (two years, subdomains, no `preload`), `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options: DENY`, `Permissions-Policy` with what the app does not use turned off, and `Cross-Origin-Opener-Policy`. The framework's name is no longer sent, and the browser's source maps are not published.
+- **Content-Security-Policy, enforced:** scripts only with a nonce made for each request; the Supabase project is the only other origin (uploads, images and PDF previews). Rules in the Constitution §15. Every route was already rendered per request, so the nonce changed none. The theme needs no script: the server writes it in the HTML. The only inline script of our own keeps zod from trying `eval` when it loads.
+- **Optimized images (`/_next/image`):** an explicit policy of their own, with no nonce, scripts or frames, also on the route's error responses.
+- **PDF preview in Aprobaciones:** an `<iframe>` in place of an `<object>`, which the policy refuses. A browser with no PDF viewer keeps the text that says to download the file.
+- **Dependencies:** `npm audit` went from 3 findings (1 high, 2 moderate, all in development tools) to 0 with patches only.
+- **Admin-only modules:** the lint rule covers every screen and module an Empleado reaches (Mis licencias, the notifications, the login and the password change were missing), and refuses the Admin's leave modules too. `check:bundle` looks for every Admin text in every route an Empleado reaches.
+
+## 9. Definition of Done
 
 As in PRD Fase 2 §9, with the migrations applied through `TSM-F3-PUSH-NN`.

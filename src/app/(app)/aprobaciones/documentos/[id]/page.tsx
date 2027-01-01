@@ -11,6 +11,7 @@ import { formatearFechaHora } from "@/lib/format/fecha";
 import { DecisionPanel } from "../../DecisionPanel";
 import { DetalleEncabezado, DetalleNoDisponible } from "../../DetalleEncabezado";
 import { DescargarDocumento } from "./DescargarDocumento";
+import { VistaPdf } from "./VistaPdf";
 
 const t = copy.aprobaciones.detalle;
 
@@ -99,9 +100,7 @@ function ArchivoPanel({
           // eslint-disable-next-line @next/next/no-img-element
           <img src={url} alt={alt} className="max-h-[480px] w-full object-contain" />
         ) : url && archivo.mimeType === "application/pdf" ? (
-          <object data={url} type="application/pdf" aria-label={alt} className="h-[480px] w-full">
-            <p className="p-4 text-[12.5px] italic text-ink-soft">{t.documento.sinVistaPrevia}</p>
-          </object>
+          <VistaPdf url={url} titulo={alt} sinVista={t.documento.sinVistaPrevia} />
         ) : (
           <p className="p-4 text-[12.5px] italic text-ink-soft">{t.documento.sinVistaPrevia}</p>
         )}
