@@ -4,7 +4,7 @@ import { buildDocumentoPath } from "@/lib/documentos/paths";
 import { DOCUMENTOS_BUCKET, type DocumentoTipo } from "@/lib/documentos/tipos";
 import { getServerEnv } from "@/lib/env";
 import type { Database } from "@/lib/supabase/database.types";
-import { anonClient, createTestUser, TEST_PASSWORD, type TestUser, type TypedClient } from "./helpers";
+import { anonClient, createTestUser, etiqueta, TEST_PASSWORD, type TestUser, type TypedClient } from "./helpers";
 
 // Account-state fixtures (F1-11A) for the local stack, shared by the RLS
 // matrix, the account-state suite and the action boundary suite.
@@ -266,6 +266,15 @@ export async function instantanea(service: TypedClient, ids: string[]) {
       }),
     ),
   );
-  const usuarios = await usuariosAuth(service, ids);
+  const usuarios = await etiqueta.run("despues", () => usuariosAuth(service, ids));
+  const viejo = await etiqueta.run("antes", () =>
+    Promise.all(
+      ids.map(async (id) => {
+        const { data } = await service.auth.admin.getUserById(id);
+        return { id, existe: Boolean(data.user), email: data.user?.email ?? null, banned_until: data.user?.banned_until ?? null };
+      }),
+    ),
+  );
+  if (JSON.stringify(usuarios) !== JSON.stringify(viejo)) throw new Error("CR13 DISTINTO: the two reads differ");
   return { profiles, legajos, laborales, hijos, documentos, solicitudes, items, eventos, exportaciones, objetos, usuarios };
 }

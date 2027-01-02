@@ -1,4 +1,6 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
+import { afterAll, expect } from "vitest";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { getServerEnv } from "@/lib/env";
 import type { Database } from "@/lib/supabase/database.types";
@@ -81,3 +83,24 @@ export async function deleteTestUsers(
     await service.auth.admin.deleteUser(id);
   }
 }
+
+// TEMPORARY (TSM-CR13 measurement, never merged): Auth requests of this file
+// by type. Totals only.
+export const etiqueta = new AsyncLocalStorage<string>();
+const conteo = new Map<string, number>();
+const original = globalThis.fetch;
+globalThis.fetch = (input, init) => {
+  const url = new URL(input instanceof Request ? input.url : String(input));
+  if (url.pathname.startsWith("/auth/v1/")) {
+    const ruta = url.pathname.replace("/auth/v1", "").replace(/[0-9a-f-]{36}/g, "ID");
+    const grant = url.searchParams.get("grant_type");
+    const metodo = init?.method ?? (input instanceof Request ? input.method : "GET");
+    const clave = `${etiqueta.getStore() ?? "comun"} ${metodo} ${ruta}${grant ? `:${grant}` : ""}`;
+    conteo.set(clave, (conteo.get(clave) ?? 0) + 1);
+  }
+  return original(input, init);
+};
+afterAll(() => {
+  const archivo = expect.getState().testPath?.split("/").pop() ?? "?";
+  for (const [clave, n] of conteo) process.stdout.write(`\nCR13 ${archivo} ${clave} ${n}\n`);
+});
