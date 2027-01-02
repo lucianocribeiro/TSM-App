@@ -205,6 +205,29 @@ async function filas<T>(consulta: PromiseLike<{ data: T[] | null; error: { messa
   return data ?? [];
 }
 
+// The Auth user of each account, read fresh on every call, one request at a
+// time (CR-13). One getUserById per account, in parallel and twice per
+// boundary case, left the local Auth container without ports to reach its
+// database. An account is missing only when no page of the list has it; a
+// failed read throws.
+const USUARIOS_POR_PAGINA = 200;
+
+async function usuariosAuth(service: TypedClient, ids: string[]) {
+  const encontrados = new Map<string, { email: string | null; banned_until: string | null }>();
+  for (let page = 1; ; page += 1) {
+    const { data, error } = await service.auth.admin.listUsers({ page, perPage: USUARIOS_POR_PAGINA });
+    if (error) throw new Error(`snapshot users failed: ${error.message}`);
+    for (const user of data.users) {
+      if (ids.includes(user.id)) encontrados.set(user.id, { email: user.email ?? null, banned_until: user.banned_until ?? null });
+    }
+    if (ids.every((id) => encontrados.has(id)) || data.users.length < USUARIOS_POR_PAGINA) break;
+  }
+  return ids.map((id) => {
+    const user = encontrados.get(id);
+    return { id, existe: user !== undefined, email: user?.email ?? null, banned_until: user?.banned_until ?? null };
+  });
+}
+
 // Everything the given accounts own, read with the service role: every
 // table, the objects in their folders (with size and update time, so an
 // overwrite shows) and their Auth user (existence, email, ban). Two equal
@@ -243,11 +266,6 @@ export async function instantanea(service: TypedClient, ids: string[]) {
       }),
     ),
   );
-  const usuarios = await Promise.all(
-    ids.map(async (id) => {
-      const { data } = await service.auth.admin.getUserById(id);
-      return { id, existe: Boolean(data.user), email: data.user?.email ?? null, banned_until: data.user?.banned_until ?? null };
-    }),
-  );
+  const usuarios = await usuariosAuth(service, ids);
   return { profiles, legajos, laborales, hijos, documentos, solicitudes, items, eventos, exportaciones, objetos, usuarios };
 }
